@@ -5,7 +5,7 @@
 //   2. The "amplifier" entry of the series' comments (JSON): every decoded value under HEKA's own name with its unit,
 //      the liquid junction potential, the pipette offset and the holding among them. NWB has no field for those.
 // Nothing here touches the samples, the residual or the byte map: these are additions for a reader, and the amplifier
-// state's bytes stay in /scratch/nwb_roundtrip_residual with the rest of PatchMaster's trees.
+// state's bytes stay in the file's residual (/general/original_file/residual) with the rest of PatchMaster's trees.
 //
 // Rules kept (AGENTS.md, "Nothing is guessed"):
 //   - A field is written only from a state the file marks valid (hekaAmp.ts, stateIsValid) for this trace's amplifier
@@ -80,6 +80,32 @@ export function standardFields(type: string, found: FoundState | null, trace: Tr
   return out;
 }
 
+/**
+ * The fields of the ndx-roundtrip extension for one series: settings the state holds that NWB core has no field for.
+ * Written under the same rule as the standard fields: a valid state for this trace's amplifier, in the clamp mode the
+ * NWB type says. Values are as stored (a liquid junction potential stored as 0 is written as 0).
+ */
+export function extensionFields(type: string, found: FoundState | null): { name: string; value: number; unit: string }[] {
+  if (!found) return [];
+  const s = found.state;
+  const out: { name: string; value: number; unit: string }[] = [];
+  const put = (name: string, value: number | null, unit: string) => { if (value !== null && Number.isFinite(value)) out.push({ name, value, unit }); };
+  if (type === "VoltageClampSeries" && s.mode === "VCMode") {
+    put("capacitance_fast_amplitude_1", s.cFastAmp1_F, "farads");
+    put("capacitance_fast_amplitude_2", s.cFastAmp2_F, "farads");
+    put("capacitance_fast_tau", s.cFastTau_s, "seconds");
+    put("liquid_junction_potential", s.vLiquidJunction_V, "volts");
+    put("pipette_offset", s.vpOffset_V, "volts");
+    put("holding_potential", s.vHold_V, "volts");
+    put("lowpass_filter_bandwidth", s.f2Bandwidth_Hz, "hertz");
+  }
+  if (type === "CurrentClampSeries" && s.mode === "CCMode") {
+    put("liquid_junction_potential", s.vLiquidJunction_V, "volts");
+    put("pipette_offset", s.vpOffset_V, "volts");
+  }
+  return out;
+}
+
 // JSON has no NaN or Infinity: say them in words instead of losing them to null. A null (a field the record is too short
 // to hold, a code HEKA's notes do not name) is left out.
 const plain = (o: object): Record<string, unknown> =>
@@ -108,6 +134,8 @@ export interface Amplifiers {
   deviceDescription: string;
   /** The "amplifier" entry of the trace's comments. */
   comments(type: string, t: DatTrace): Record<string, unknown>;
+  /** The ndx-roundtrip extension's fields for the trace. */
+  settings(type: string, t: DatTrace): { name: string; value: number; unit: string }[];
   /** Write the trace's standard fields into its series group. */
   write(g: Group, type: string, t: DatTrace): void;
 }
@@ -125,14 +153,17 @@ export function readAmplifiers(bytes: Uint8Array, heka: HekaFile): Amplifiers {
   return {
     deviceDescription: [
       `Patch-clamp amplifier(s) as driven by PatchMaster ${heka.version}.${name ? ` PatchMaster names the amplifier "${name}".` : ""}`,
-      `Where PatchMaster stored an amplifier state for a series, it is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
+      `Where PatchMaster stored an amplifier state for a series, the liquid junction potential, pipette offset, holding potential, C-fast amplitudes and time constant, and filter bandwidth are fields of the series (ndx-roundtrip extension), and the whole state is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
       `In NWB's own fields: gain (sCurrentGain, V/A, voltage clamp), whole_cell_capacitance_comp (the trace's C-slow; 0 means none applied), whole_cell_series_resistance_comp (1/G-series, only when C-slow is not 0), resistance_comp_correction (100 x sRsFraction; 0 when the compensation is off), bias_current (sCCIHold, current clamp).`,
-      `Not written, because the file holds no value known to mean that: capacitance_fast (the state holds two C-fast amplitudes and a time constant, in the comments), capacitance_slow, resistance_comp_bandwidth, resistance_comp_prediction, bridge_balance, capacitance_compensation, gain in current clamp.`,
-      `Layouts: HEKA's AmplTreeFile_v9.txt and PulsedFile_v9.txt (PatchMaster v2.74). The state's bytes are also in /scratch/nwb_roundtrip_residual, verbatim, with the rest of PatchMaster's trees.`,
+      `Not written, because the file holds no value known to mean that: capacitance_fast (the state holds two C-fast amplitudes and a time constant, written as capacitance_fast_amplitude_1, _2 and capacitance_fast_tau), capacitance_slow, resistance_comp_bandwidth, resistance_comp_prediction, bridge_balance, capacitance_compensation, gain in current clamp.`,
+      `Layouts: HEKA's AmplTreeFile_v9.txt and PulsedFile_v9.txt (PatchMaster v2.74). The state's bytes are also in /general/original_file/residual, verbatim, with the rest of PatchMaster's trees.`,
     ].join(" "),
     comments(type, t) {
       const { found, trace, fields } = of(type, t);
       return readable(found, trace, fields, name);
+    },
+    settings(type, t) {
+      return extensionFields(type, of(type, t).found);
     },
     write(g, type, t) {
       for (const f of of(type, t).fields) {

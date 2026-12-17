@@ -45,8 +45,7 @@ describe("PatchMaster bundle to NWB and back", () => {
       const v = data.value as Int16Array;
       expect(v.length).toBe(60000);
       // the first sample is the int16 at the trace's offset in the original (little-endian), untouched
-      const map = JSON.parse((f.get("scratch/nwb_roundtrip_map") as InstanceType<typeof h5wasm.Dataset>).value as string);
-      const at = map.segments[0].offset;
+      const at = Number(((f.get("general/original_file/segments/offset") as InstanceType<typeof h5wasm.Dataset>).value as BigInt64Array)[0]);
       expect(v[0]).toBe(new DataView(original.buffer).getInt16(at, true));
       expect(data.attrs.unit.value).toBe("amperes");
       expect(data.attrs.conversion.value).toBe(1e-13);

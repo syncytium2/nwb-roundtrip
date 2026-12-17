@@ -1,0 +1,73 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import h5wasm from "h5wasm/node";
+import { extensionFields } from "../src/datAmp.ts";
+import { toNwb } from "../src/nwb.ts";
+
+const root = join(import.meta.dirname, "..");
+const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-ext-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+type Group = InstanceType<typeof h5wasm.Group>;
+type Dataset = InstanceType<typeof h5wasm.Dataset>;
+const spec = (name: string) => JSON.parse(readFileSync(join(root, "spec", name), "utf8").replace(/^#.*\n/gm, ""));
+
+describe("the ndx-roundtrip extension", () => {
+  it("the file says where every byte of the original is, in the extension's types, and carries the definitions", async () => {
+    const original = new Uint8Array(readFileSync(join(root, "fixtures", "simulated-lp.dat")));
+    const out = join(dir, "a.nwb");
+    const r = await toNwb(original, out, { name: "simulated-lp.dat", utcOffset: "-05:00" });
+    await h5wasm.ready;
+    const f = new h5wasm.File(out, "r");
+    try {
+      const o = f.get("general/original_file") as Group;
+      expect(o.attrs.neurodata_type.value).toBe("OriginalFile");
+      expect(o.attrs.namespace.value).toBe("ndx-roundtrip");
+      expect(o.attrs.file_name.value).toBe("simulated-lp.dat");
+      expect(Number(o.attrs.size.value)).toBe(original.byteLength);
+      expect(o.attrs.sha256.value).toBe(r.rebuiltSha256);
+      expect(o.attrs.format.value).toBe("patchmaster-bundle");
+      const t = o.get("segments") as Group;
+      expect(t.attrs.neurodata_type.value).toBe("SampleSegments");
+      expect(t.attrs.colnames.value).toEqual(["data_path", "offset", "bytes_per_sample", "count", "byte_order", "block_bytes", "block_skip"]);
+      expect((t.get("data_path") as Dataset).value).toEqual(["/acquisition/g1_s1_sw1_t1/data", "/acquisition/g1_s2_sw1_t1/data"]);
+      expect((t.get("byte_order") as Dataset).value).toEqual(["little", "little"]);
+      // residual and samples account for every byte, once
+      const runs = Array.from((o.get("residual_runs") as Dataset).value as BigInt64Array, Number);
+      const residualBytes = runs.filter((_, i) => i % 2 === 1).reduce((a, b) => a + b, 0);
+      expect(((o.get("residual") as Dataset).value as Uint8Array).byteLength).toBe(residualBytes);
+      expect(residualBytes + r.sampleBytes).toBe(original.byteLength);
+      // nothing is left in the old place
+      expect(f.get("scratch")).toBeNull();
+      // the definitions travel in the file: NWB's, and the extension's exactly as spec/ has them
+      const ns = spec("ndx-roundtrip.namespace.yaml");
+      const version = ns.namespaces[0].version;
+      const cached = JSON.parse((f.get(`specifications/ndx-roundtrip/${version}/ndx-roundtrip.extensions`) as Dataset).value as string);
+      expect(cached).toEqual(spec("ndx-roundtrip.extensions.yaml"));
+      expect((f.get("specifications/core") as Group).keys()).toEqual([f.attrs.nwb_version.value]);
+      // a series with no settings to add stays NWB's own type
+      expect((f.get("acquisition/g1_s1_sw1_t1") as Group).attrs.neurodata_type.value).toBe("VoltageClampSeries");
+    } finally {
+      f.close();
+    }
+  });
+
+  it("every field the converter can write is defined in the extension, with the unit it writes", () => {
+    const ext = spec("ndx-roundtrip.extensions.yaml");
+    const defined = (type: string) => new Map<string, string>(ext.groups.find((g: { neurodata_type_def: string }) => g.neurodata_type_def === type).datasets.map((d: { name: string; attributes: { value: string }[] }) => [d.name, d.attributes[0].value]));
+    const state = new Proxy({ mode: "VCMode" } as Record<string, unknown>, { get: (t, k) => (k in t ? t[k as string] : 1) });
+    const found = { state, source: "test" } as unknown as Parameters<typeof extensionFields>[1];
+    const vc = extensionFields("VoltageClampSeries", found);
+    expect(vc.length).toBe(7);
+    for (const x of vc) expect(defined("RoundtripVoltageClampSeries").get(x.name)).toBe(x.unit);
+    state.mode = "CCMode";
+    const cc = extensionFields("CurrentClampSeries", found);
+    expect(cc.map((x) => x.name)).toEqual(["liquid_junction_potential", "pipette_offset"]);
+    for (const x of cc) expect(defined("RoundtripCurrentClampSeries").get(x.name)).toBe(x.unit);
+    // a state in the other mode, or none, adds nothing
+    expect(extensionFields("VoltageClampSeries", found)).toEqual([]);
+    expect(extensionFields("VoltageClampSeries", null)).toEqual([]);
+    expect(defined("RoundtripCurrentClampSeries").get("lowpass_filter_bandwidth")).toBe("hertz");
+  });
+});

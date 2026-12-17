@@ -96,6 +96,7 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
         ...(kind.type === "TimeSeries" ? {} : { stimulusDescription: series.label, sweepNumber: t.sweepNumber, electrode: `electrode_${trace.amplIndex}` }),
         dtype: DTYPE[trace.dataFormat], conversion: trace.dataScaler, offset: 0,
         startingTime: sweep.time - plan.startStamp + trace.xStart, rate: 1 / trace.xInterval, segment: t.segment,
+        settings: amps.settings(kind.type, t),
         extra: (g) => amps.write(g as Parameters<typeof amps.write>[0], kind.type, t),
       };
     }),

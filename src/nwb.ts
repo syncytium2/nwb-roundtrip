@@ -4,13 +4,16 @@
 //   1. Standard NWB: one series per trace (PatchMaster) or per channel of a sweep (ABF) under /acquisition, its data
 //      the samples exactly as stored (same integer or float type), with the scale to SI units, the unit, the sampling
 //      rate and the start time beside them.
-//   2. /scratch/nwb_roundtrip_residual: every byte of the original that is not a sample of one of those series.
-//   3. /scratch/nwb_roundtrip_map: where each series' samples and each run of the residual sit in the original (JSON),
-//      with the original's name, size and SHA-256.
+//   2. /general/original_file/residual: every byte of the original that is not a sample of one of those series.
+//   3. /general/original_file: the original's name, size and SHA-256, where each run of the residual sits in the
+//      original (residual_runs), and where each series' samples sit (the segments table).
+// 2 and 3 are types of the ndx-roundtrip extension (spec/), whose definition is stored in the file with NWB's own
+// (/specifications), so a reader needs only the file to know what every field means.
 // From 1, 2 and 3 the original file is rebuilt and its SHA-256 compared. convert does that itself before it reports.
 
 import { createHash, randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import h5wasm from "h5wasm/node";
 import { isAbf } from "./abf.ts";
 import { planAbf } from "./abfPlan.ts";
@@ -19,10 +22,28 @@ import { datSeries, planDat } from "./dat.ts";
 import type { Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.0.2";
-const NWB_VERSION = "2.7.0";
-const MAP = "nwb_roundtrip_map";
-const RESIDUAL = "nwb_roundtrip_residual";
+export const VERSION = "0.1.0";
+const NDX = "ndx-roundtrip";
+const ORIGINAL = "general/original_file";
+// what the first versions wrote, still read
+const OLD_MAP = "scratch/nwb_roundtrip_map";
+const OLD_RESIDUAL = "scratch/nwb_roundtrip_residual";
+
+const ROOT = join(import.meta.dirname, "..");
+interface Schemas { nwbVersion: string; namespaces: Record<string, Record<string, Record<string, string>>> }
+let schemas: Schemas | undefined;
+/** NWB's schema as pynwb caches it (schema/core-cache.json) with the ndx-roundtrip extension (spec/) added. */
+function allSchemas(): Schemas {
+  if (schemas) return schemas;
+  const core = JSON.parse(readFileSync(join(ROOT, "schema", "core-cache.json"), "utf8")) as Schemas;
+  const json = (name: string) => JSON.parse(readFileSync(join(ROOT, "spec", name), "utf8").replace(/^#.*\n/gm, ""));
+  const ns = json(`${NDX}.namespace.yaml`);
+  const version = ns.namespaces[0].version as string;
+  // in a file the type definitions are a dataset named without the .yaml
+  for (const s of ns.namespaces[0].schema) if (s.source) s.source = s.source.replace(/\.yaml$/, "");
+  core.namespaces[NDX] = { [version]: { namespace: JSON.stringify(ns), [`${NDX}.extensions`]: JSON.stringify(json(`${NDX}.extensions.yaml`)) } };
+  return (schemas = core);
+}
 
 export interface ByteMap {
   tool: string;
@@ -38,8 +59,8 @@ export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("
 
 type Group = InstanceType<typeof h5wasm.Group>;
 
-function typed(g: { create_attribute: Group["create_attribute"] }, type: string) {
-  g.create_attribute("namespace", "core");
+function typed(g: { create_attribute: Group["create_attribute"] }, type: string, namespace = "core") {
+  g.create_attribute("namespace", namespace);
   g.create_attribute("neurodata_type", type);
   g.create_attribute("object_id", randomUUID());
 }
@@ -123,14 +144,14 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
   const when = start + (opts.utcOffset ?? "");
   f.create_attribute("namespace", "core");
   f.create_attribute("neurodata_type", "NWBFile");
-  f.create_attribute("nwb_version", NWB_VERSION);
+  f.create_attribute("nwb_version", allSchemas().nwbVersion);
   f.create_attribute("object_id", randomUUID());
   f.create_dataset({ name: "file_create_date", data: [new Date().toISOString().replace("Z", "+00:00")], shape: [1] });
   text(f, "identifier", `${TOOL}:${map.original.sha256}`);
   text(f, "session_description", `${opts.name}: ${plan.summary} Converted by ${TOOL} ${VERSION}; the original file can be rebuilt from this one byte for byte.`);
   text(f, "session_start_time", when);
   text(f, "timestamps_reference_time", when);
-  for (const g of ["acquisition", "analysis", "processing", "stimulus", "stimulus/presentation", "stimulus/templates", "general", "general/devices", "general/intracellular_ephys", "scratch"]) f.create_group(g);
+  for (const g of ["acquisition", "analysis", "processing", "stimulus", "stimulus/presentation", "stimulus/templates", "general", "general/devices", "general/intracellular_ephys"]) f.create_group(g);
   const general = f.get("general") as Group;
   text(general, "source_script", `${TOOL} ${VERSION}`).create_attribute("file_name", `${TOOL} convert ${opts.name}`);
   text(general, "notes", [
@@ -158,7 +179,10 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
   const acquisition = f.get("acquisition") as Group;
   for (const s of plan.series) {
     const g = acquisition.create_group(s.name);
-    typed(g, s.type);
+    const settings = s.settings ?? [];
+    // a series with settings NWB core has no field for is the extension's type of the same kind
+    if (settings.length) typed(g, `Roundtrip${s.type}`, NDX);
+    else typed(g, s.type);
     g.create_attribute("description", s.description);
     g.create_attribute("comments", JSON.stringify(s.comments));
     if (s.type !== "TimeSeries") {
@@ -179,17 +203,87 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
     const st = g.create_dataset({ name: "starting_time", data: f64(s.startingTime), shape: [], dtype: "<d" });
     st.create_attribute("rate", s.rate, [], "<d");
     st.create_attribute("unit", "seconds");
+    for (const x of settings) {
+      g.create_dataset({ name: x.name, data: f64(x.value), shape: [], dtype: "<d" }).create_attribute("unit", x.unit);
+    }
     s.extra?.(g);
   }
 
-  const scratch = f.get("scratch") as Group;
+  // the original file: its residual, and where every byte goes (ndx-roundtrip: OriginalFile, SampleSegments)
+  const o = f.create_group(ORIGINAL);
+  typed(o, "OriginalFile", NDX);
+  o.create_attribute("file_name", map.original.name);
+  o.create_attribute("size", new BigInt64Array([BigInt(map.original.size)]), [], "<q");
+  o.create_attribute("sha256", map.original.sha256);
+  o.create_attribute("format", map.format);
+  o.create_attribute("converter", `${TOOL} ${VERSION}`);
   const residual = gather(bytes, map.residual);
-  const r = scratch.create_dataset({ name: RESIDUAL, data: residual, shape: [residual.byteLength], dtype: "<B", ...(opts.gzip && residual.byteLength > 0 ? { chunks: [Math.min(residual.byteLength, 1 << 18)], compression: opts.gzip } : {}) });
-  typed(r, "ScratchData");
-  r.create_attribute("notes", `Every byte of ${opts.name} that is not a sample of a series under /acquisition, in file order: ${plan.residualNote}. /scratch/${MAP} says where each run goes.`);
-  const m = text(scratch, MAP, JSON.stringify(map));
-  typed(m, "ScratchData");
-  m.create_attribute("notes", `JSON. How ${opts.name} is rebuilt byte for byte from this file: the original's size and SHA-256, the [offset, length] of each run of /scratch/${RESIDUAL}, and for each series' data its offset, sample size, count and byte order in the original (and, for samples that take turns with other channels', the bytes of each turn and the bytes from one turn to the next).`);
+  o.create_dataset({ name: "residual", data: residual, shape: [residual.byteLength], dtype: "<B", ...(opts.gzip && residual.byteLength > 0 ? { chunks: [Math.min(residual.byteLength, 1 << 18)], compression: opts.gzip } : {}) });
+  const i64 = (xs: number[]) => BigInt64Array.from(xs, (x) => BigInt(x));
+  o.create_dataset({ name: "residual_runs", data: i64(map.residual.flat()), shape: [map.residual.length, 2], dtype: "<q" });
+  const table = o.create_group("segments");
+  typed(table, "SampleSegments", NDX);
+  table.create_attribute("description", `Where the samples of each series sit in ${opts.name}.`);
+  const n = map.segments.length;
+  const column = (name: string, description: string, data: string[] | BigInt64Array) => {
+    const d = typeof data[0] === "string" || (n === 0 && Array.isArray(data))
+      ? table.create_dataset({ name, data: data as string[], shape: [n] })
+      : table.create_dataset({ name, data: data as BigInt64Array, shape: [n], dtype: "<q" });
+    typed(d, name === "id" ? "ElementIdentifiers" : "VectorData", "hdmf-common");
+    if (name !== "id") d.create_attribute("description", description);
+  };
+  const columns: [string, string, string[] | BigInt64Array][] = [
+    ["data_path", "Path in this file of the dataset holding the samples.", map.segments.map((s) => s.path)],
+    ["offset", "Byte offset of the first sample in the original file.", i64(map.segments.map((s) => s.offset))],
+    ["bytes_per_sample", "Size of one sample in the original file, in bytes.", i64(map.segments.map((s) => s.bytesPerSample))],
+    ["count", "Number of samples.", i64(map.segments.map((s) => s.count))],
+    ["byte_order", "Byte order of the samples in the original file: 'little' or 'big'.", map.segments.map((s) => (s.littleEndian ? "little" : "big"))],
+    ["block_bytes", "Bytes of this dataset at each of its turns in the original, or 0 when its samples are contiguous.", i64(map.segments.map((s) => s.blockBytes ?? 0))],
+    ["block_skip", "Bytes from the start of one turn to the start of the next, or 0 when the samples are contiguous.", i64(map.segments.map((s) => s.blockSkip ?? 0))],
+  ];
+  table.create_attribute("colnames", columns.map((c) => c[0]), [columns.length]);
+  column("id", "", i64(map.segments.map((_, i) => i)));
+  for (const [name, description, data] of columns) column(name, description, data);
+
+  // the schemas, NWB's and the extension's, so the file explains itself
+  const specs = f.create_group("specifications");
+  for (const [ns, versions] of Object.entries(allSchemas().namespaces)) {
+    const g = specs.create_group(ns);
+    for (const [version, files] of Object.entries(versions)) {
+      const v = g.create_group(version);
+      for (const [name, json] of Object.entries(files)) v.create_dataset({ name, data: json });
+    }
+  }
+  f.create_attribute(".specloc", specs.create_reference());
+}
+
+/** The byte map and the residual of a file this tool wrote, in the present layout or the first versions'. */
+function readMap(f: InstanceType<typeof h5wasm.File>, path: string): { map: ByteMap; residual: Uint8Array } {
+  type Dataset = InstanceType<typeof h5wasm.Dataset>;
+  const o = f.get(ORIGINAL) as Group | null;
+  if (o) {
+    const num = (name: string) => Array.from((o.get(`segments/${name}`) as Dataset).value as BigInt64Array, Number);
+    const str = (name: string) => (o.get(`segments/${name}`) as Dataset).value as string[];
+    const runs = Array.from((o.get("residual_runs") as Dataset).value as BigInt64Array, Number);
+    const paths = str("data_path"), order = str("byte_order"), offset = num("offset"), bps = num("bytes_per_sample"), count = num("count"), bb = num("block_bytes"), bs = num("block_skip");
+    const [tool, toolVersion] = String(o.attrs.converter.value).split(" ");
+    return {
+      residual: (o.get("residual") as Dataset).value as Uint8Array,
+      map: {
+        tool, toolVersion, format: o.attrs.format.value as ByteMap["format"],
+        original: { name: o.attrs.file_name.value as string, size: Number(o.attrs.size.value), sha256: o.attrs.sha256.value as string },
+        residual: Array.from({ length: runs.length / 2 }, (_, i) => [runs[2 * i], runs[2 * i + 1]] as [number, number]),
+        segments: paths.map((p, i) => ({
+          path: p, offset: offset[i], bytesPerSample: bps[i], count: count[i], littleEndian: order[i] === "little",
+          ...(bb[i] ? { blockBytes: bb[i], blockSkip: bs[i] } : {}),
+        })),
+      },
+    };
+  }
+  const m = f.get(OLD_MAP) as Dataset | null;
+  const r = f.get(OLD_RESIDUAL) as Dataset | null;
+  if (!m || !r) throw new Error(`${path} was not written by ${TOOL}: it has no /${ORIGINAL}`);
+  return { map: JSON.parse(m.value as string) as ByteMap, residual: r.value as Uint8Array };
 }
 
 /** The original file, rebuilt from an NWB file this tool wrote. */
@@ -197,11 +291,7 @@ export async function nwbToOriginal(path: string): Promise<{ name: string; bytes
   await h5wasm.ready;
   const f = new h5wasm.File(path, "r");
   try {
-    const m = f.get(`scratch/${MAP}`) as InstanceType<typeof h5wasm.Dataset> | null;
-    const r = f.get(`scratch/${RESIDUAL}`) as InstanceType<typeof h5wasm.Dataset> | null;
-    if (!m || !r) throw new Error(`${path} was not written by ${TOOL}: it has no /scratch/${MAP}`);
-    const map = JSON.parse(m.value as string) as ByteMap;
-    const residual = r.value as Uint8Array;
+    const { map, residual } = readMap(f, path);
     const bytes = rebuild(map.original.size, residual, map.segments, (s) => {
       const d = f.get(s.path.replace(/^\//, "")) as InstanceType<typeof h5wasm.Dataset> | null;
       if (!d) throw new Error(`${path}: ${s.path} is missing`);

@@ -60,6 +60,9 @@ export function planAbf(bytes: Uint8Array): { plan: Plan; abf: AbfLayout } {
           ...(c.lowpassHz === null ? {} : { signalLowpass_Hz: c.lowpassHz, signalHighpass_Hz: c.highpassHz }),
         },
         ...(type === "TimeSeries" ? {} : { stimulusDescription: abf.protocolPath || "not named in the file", sweepNumber: sweep.index - 1, electrode }),
+        // the telegraphed filter, where the amplifier telegraphed and the series is one of the clamp types
+        ...((type === "VoltageClampSeries" || type === "CurrentClampSeries") && c.telegraph?.enabled && Number.isFinite(c.telegraph.filterHz) && c.telegraph.filterHz > 0
+          ? { settings: [{ name: "lowpass_filter_bandwidth", value: c.telegraph.filterHz, unit: "hertz" }] } : {}),
         dtype: abf.float ? "<f" : "<h",
         conversion: c.factor * si.si, offset: c.offset * si.si,
         startingTime, rate: 1 / abf.dt,

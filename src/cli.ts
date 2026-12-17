@@ -4,7 +4,7 @@
 //   nwb-roundtrip convert FILE [-o OUT.nwb] --utc-offset -05:00 [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
 //   nwb-roundtrip restore FILE.nwb [-o OUT]
 //   nwb-roundtrip describe FILE...      what convert would write: the series, their types and units, and what the file leaves unsaid
-//   nwb-roundtrip verify FILE...        convert each to a temporary NWB, rebuild, compare; nothing is kept
+//   nwb-roundtrip verify FILE... [--report REPORT.md]        convert each to a temporary NWB, rebuild, compare; nothing is kept
 //   nwb-roundtrip --version
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -22,7 +22,7 @@ const USAGE = `usage:
   ${TOOL} convert FILE [-o OUT.nwb] --utc-offset -05:00 [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
   ${TOOL} restore FILE.nwb [-o OUT]
   ${TOOL} describe FILE...
-  ${TOOL} verify FILE...
+  ${TOOL} verify FILE... [--report REPORT.md]
   ${TOOL} --version`;
 
 if (args.includes("--version")) {
@@ -32,6 +32,7 @@ if (args.includes("--version")) {
 const out = flag("-o");
 const utcOffset = flag("--utc-offset");
 const start = flag("--start");
+const report = flag("--report");
 const gzip = Number(flag("--gzip") ?? 4);
 const [command, ...files] = args;
 if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
@@ -112,22 +113,58 @@ if (command === "describe") {
   writeFileSync(to, r.bytes);
   console.log(`${TOOL} ${VERSION}: ${file} -> ${to} (${r.bytes.byteLength} bytes, SHA-256 ${got}, as recorded for the original)`);
 } else {
+  // The demonstration: each file to NWB, the NWB file closed, the original rebuilt from the NWB file alone and written
+  // to disk, and the two files' SHA-256 compared. Nothing is kept but the report.
   const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-"));
   let failed = 0;
+  const rows: string[] = [];
+  let totalBytes = 0;
   console.log(`${TOOL} ${VERSION} verify: ${files.length} file(s)`);
   for (const file of files) {
-    const to = join(dir, "check.nwb");
+    const to = join(dir, "check.nwb"), again = join(dir, "restored");
+    let row: string;
     try {
       const bytes = new Uint8Array(readFileSync(file));
+      const before = sha256(bytes);
+      totalBytes += bytes.byteLength;
       const r = await toNwb(bytes, to, { name: basename(file), gzip, placeholderStart: true });
-      console.log(`ok    ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, identical after the round trip (SHA-256 ${r.rebuiltSha256.slice(0, 16)}…)`);
+      writeFileSync(again, (await nwbToOriginal(to)).bytes);
+      const after = sha256(new Uint8Array(readFileSync(again)));
+      const same = after === before;
+      if (!same) failed++;
+      console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
+      row = `| ${basename(file)} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} |`;
     } catch (e) {
       failed++;
       console.log(`FAIL  ${file}: ${(e as Error).message}`);
+      row = `| ${basename(file)} | | | | | | **failed**: ${(e as Error).message.replace(/\|/g, "/").slice(0, 200)} |`;
     }
+    rows.push(row);
     rmSync(to, { force: true });
+    rmSync(again, { force: true });
   }
   rmSync(dir, { recursive: true, force: true });
-  console.log(`${files.length - failed} of ${files.length} identical after the round trip`);
+  const summary = `${files.length - failed} of ${files.length} identical after the round trip`;
+  console.log(summary);
+  if (report) {
+    writeFileSync(report, [
+      "# Round-trip demonstration",
+      "",
+      `${TOOL} ${VERSION}, Node ${process.version}, ${new Date().toISOString().slice(0, 10)}. **${summary}** (${mb(totalBytes)} in all).`,
+      "",
+      "For each file: it was converted to NWB and the NWB file closed; the original was then rebuilt from the NWB file alone",
+      "and written to disk; the SHA-256 of the rebuilt file was compared with the SHA-256 of the original. \"Identical\" means",
+      "the two are equal, so the files are the same byte for byte. \"In series\" is the share of the original's bytes that are",
+      "samples of an NWB series any NWB reader sees; the rest (headers and the like) is carried verbatim.",
+      "",
+      `To repeat it on the same files or your own: \`${TOOL} verify FILE... --report REPORT.md\`. To check a converted file without`,
+      "this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py alone.",
+      "",
+      "| File | Format | Bytes | Series | In series | SHA-256 of the original | Rebuilt from the NWB file |",
+      "|---|---|---|---|---|---|---|",
+      ...rows, "",
+    ].join("\n"));
+    console.log(`report: ${report}`);
+  }
   process.exit(failed ? 1 : 0);
 }

@@ -28,6 +28,11 @@ export interface SeriesPlan {
   /** Samples per second. */
   rate: number;
   segment: Segment;
+  /**
+   * Amplifier settings NWB core has no field for, written as fields of the ndx-roundtrip extension's series type
+   * (spec/ndx-roundtrip.extensions.yaml). Only what the file holds for this series.
+   */
+  settings?: { name: string; value: number; unit: string }[];
   /** More fields for the series' group, written after the rest (the amplifier's settings). */
   extra?: (group: unknown) => void;
 }

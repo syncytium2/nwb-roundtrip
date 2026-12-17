@@ -26,7 +26,7 @@ Every byte of the original file goes to exactly one of two places in the NWB fil
 1. **A series under `/acquisition`**, when it is a sample of a recorded trace. The samples are stored as the file
    held them (the same 16-bit integers, or 32-bit, or floats), with the scale to SI units, the unit, the sampling
    rate and the real start time beside them. This is ordinary NWB: `pynwb` and every other reader see it.
-2. **`/scratch/nwb_roundtrip_residual`**, for everything else: headers, PatchMaster's trees (pulsed, stimulus,
+2. **`/general/original_file/residual`**, for everything else: headers, PatchMaster's trees (pulsed, stimulus,
    amplifier, solutions and the rest), an ABF file's header and sections (protocol, epochs, telegraphs, tags),
    padding, and any samples no header describes. Kept verbatim.
 
@@ -34,9 +34,49 @@ An ABF file holds its channels taking turns in one block (sample 1 of channel 1,
 channel 1 ...). Each channel of each sweep becomes its own series, and the map records the turn-taking, so the block
 comes back in its original order.
 
-`/scratch/nwb_roundtrip_map` (JSON) says where each run of bytes sits in the original. Nothing is stored twice.
+`/general/original_file` also holds the original's name, size and SHA-256, where each run of the residual goes
+(`residual_runs`), and a table of where each series' samples sit (`segments`). Nothing is stored twice.
 Because the second place takes whatever the first does not, the conversion is lossless even for header fields this
 tool does not understand, and for file versions it has not seen.
+
+## The demonstration
+
+[docs/demonstration.md](docs/demonstration.md) is the record: 84 files (the simulated PatchMaster fixture and the 83
+public ABF files of the pyABF project), each converted to NWB, rebuilt from the NWB file alone, and compared by
+SHA-256, with each file's hash in the table. Anyone can repeat it, on those files or their own:
+
+```
+node src/cli.ts verify FILE... --report REPORT.md
+```
+
+To check without trusting this program, `tools/restore_check.py` rebuilds the original from an NWB file with h5py
+alone, sharing no code with the converter, and `tools/abf_check.py` compares every sample with pyABF's own reading.
+
+## What a future reader finds in the file
+
+A file written by this tool explains itself, with nothing else at hand:
+
+- **`/general/notes`** says in plain words what was done: the original's name, size and SHA-256; that samples are
+  stored as the file held them and nothing was filtered, resampled or rescaled; where the time zone (and the start
+  time, if the file had none) came from; and how to rebuild the original.
+- **Each series** has a `description` (which sweep, channel or trace it is) and `comments` (JSON: what the original
+  says about it, as stored).
+- **`/specifications`** holds the definition of every field in the file: NWB's own schema, and this tool's extension.
+
+## The `ndx-roundtrip` extension
+
+NWB lets a tool add typed, documented fields through an extension. This one (version 0.1.0, in `spec/`) adds:
+
+| Type | What it is |
+|---|---|
+| `OriginalFile` (at `/general/original_file`) | The original's name, size, SHA-256 and format; `residual`, every byte that is not a sample; `residual_runs`, where those bytes go; `segments`, where each series' samples go. Its documentation states the rebuilding procedure |
+| `SampleSegments` | The `segments` table: one row per series, with its offset, sample size, count, byte order and, for channels that take turns, the size and spacing of the turns |
+| `RoundtripVoltageClampSeries` | A `VoltageClampSeries` with amplifier settings NWB has no field for: `liquid_junction_potential`, `pipette_offset`, `holding_potential`, `capacitance_fast_amplitude_1`, `capacitance_fast_amplitude_2`, `capacitance_fast_tau`, `lowpass_filter_bandwidth` |
+| `RoundtripCurrentClampSeries` | A `CurrentClampSeries` with `liquid_junction_potential`, `pipette_offset`, `lowpass_filter_bandwidth` |
+
+Every added field is optional and is written only when the original holds the value for that series. A series with
+none stays NWB's own type. Because the definitions are stored in each file, `pynwb` reads these fields with nothing
+installed (`series.liquid_junction_potential`). The extension is not yet in the NWB extensions catalog.
 
 ## Use
 
@@ -75,9 +115,10 @@ python tools/restore_check.py RECORDING.nwb RECORDING.dat
 | ABF 1 before version 1.6 (short header) | Round trip works (4 files). A gain telegraphed by the amplifier is not read for these: where the field sits in the short header is not confirmed. Each file's description says so |
 | ABF: tags, the epoch table, the stimulus file, telegraphed capacitance and filter as NWB fields | Not done. All are in the residual, verbatim. Per-channel telegraph values are in each series' `comments` |
 | Stimulus as NWB stimulus series | Not done. The stimulus tree is in the residual, verbatim, not decoded |
-| Amplifier state per series (PatchMaster) | Decoded from the `.amp` tree or the series record (HEKA's `AmplTreeFile_v9.txt` and `PulsedFile_v9.txt`). In NWB's own fields: `gain`, `whole_cell_capacitance_comp`, `whole_cell_series_resistance_comp`, `resistance_comp_correction`, `bias_current`. In each series' `comments` (JSON, under `amplifier`): the liquid junction potential, pipette offset, holding, filters, C-fast amplitudes and time constant, Rs compensation on or off, serial number, and every other stored field under HEKA's name. A compensation that is switched off is written as 0, not as its dial's value. Checked on one real two-amplifier voltage-clamp recording (EPC 10 USB, v2x90.3). The current-clamp fields, Rs compensation switched on, and a single-amplifier file are tested on made-up bytes only |
-| `capacitance_fast`, `capacitance_slow`, `resistance_comp_bandwidth`, `resistance_comp_prediction`, `bridge_balance`, `capacitance_compensation`, current-clamp `gain` (PatchMaster) | Not written: HEKA's notes define no stored value with that meaning (C-fast is stored as two amplitudes and a time constant). The related stored values are in `comments` |
-| Valid NWB | `pynwb-validate` (pynwb 4.2.0): no errors on the PatchMaster fixture's file and on three ABF files' (one ABF 1, two ABF 2) |
+| Amplifier state per series (PatchMaster) | Decoded from the `.amp` tree or the series record (HEKA's `AmplTreeFile_v9.txt` and `PulsedFile_v9.txt`). In NWB's own fields: `gain`, `whole_cell_capacitance_comp`, `whole_cell_series_resistance_comp`, `resistance_comp_correction`, `bias_current`. As fields of the extension: the liquid junction potential, pipette offset, holding potential, C-fast amplitudes and time constant, and filter bandwidth (voltage clamp); junction potential and pipette offset (current clamp). In each series' `comments` (JSON, under `amplifier`): the same and Rs compensation on or off, serial number, and every other stored field under HEKA's name. A compensation that is switched off is written as 0, not as its dial's value. Checked on one real two-amplifier voltage-clamp recording (EPC 10 USB, v2x90.3). The current-clamp fields, Rs compensation switched on, and a single-amplifier file are tested on made-up bytes only |
+| `capacitance_fast`, `capacitance_slow`, `resistance_comp_bandwidth`, `resistance_comp_prediction`, `bridge_balance`, `capacitance_compensation`, current-clamp `gain` (PatchMaster) | Not written: HEKA's notes define no stored value with that meaning (C-fast is stored as two amplitudes and a time constant, which are written as extension fields). The related stored values are in `comments` |
+| Valid NWB | `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0), against the schemas stored in the file, the extension included: no errors on the fixture's file, the real PatchMaster recording's, and two ABF files' (one ABF 1, one ABF 2) |
+| The extension read by plain `pynwb` | On the real PatchMaster recording and one ABF 2 file: the series open as the extension's types and the added fields read back (junction potential, pipette offset, C-fast amplitudes and time constant, filter) |
 | NWB Inspector 0.7.2 | One critical finding on the fixture's file: no `Subject`. One best-practice violation: no `cell_id`. The rest are suggestions (experimenter, institution ...). None of these is in a PatchMaster file. The same on one ABF 1 file's |
 | DANDI's own validator | Not run |
 | In a browser | Not done; the code runs under Node only so far |

@@ -1,0 +1,275 @@
+# The types of the ndx-roundtrip NWB extension, version 0.1.0. This file is JSON, which is also YAML: load it with
+# pynwb.load_namespaces or read it as it is. nwb-roundtrip stores the same text inside every file it writes.
+{
+ "groups": [
+  {
+   "neurodata_type_def": "OriginalFile",
+   "neurodata_type_inc": "LabMetaData",
+   "default_name": "original_file",
+   "doc": "The recording this NWB file was converted from, kept so that it can be rebuilt byte for byte. Every byte of the original file is in exactly one of two places: a sample of a recorded trace is an element of the 'data' dataset of a series in this file (listed in 'segments'), stored in the same numeric type the original used; every other byte (headers, metadata trees, padding, samples no header describes) is in 'residual'. To rebuild: make a buffer of 'size' bytes; copy 'residual' into it run by run, in order, at the places 'residual_runs' gives; write each segment's samples at its place in the original's byte order. The SHA-256 of the result equals 'sha256'.",
+   "attributes": [
+    {
+     "name": "file_name",
+     "dtype": "text",
+     "doc": "The original file's name, without its folder."
+    },
+    {
+     "name": "size",
+     "dtype": "int64",
+     "doc": "The original file's size in bytes."
+    },
+    {
+     "name": "sha256",
+     "dtype": "text",
+     "doc": "SHA-256 of the original file, in lowercase hexadecimal."
+    },
+    {
+     "name": "format",
+     "dtype": "text",
+     "doc": "The kind of file: 'patchmaster-bundle' (HEKA PatchMaster .dat bundle), 'abf1' or 'abf2' (Axon Binary Format)."
+    },
+    {
+     "name": "converter",
+     "dtype": "text",
+     "doc": "The program that wrote this file, and its version."
+    }
+   ],
+   "datasets": [
+    {
+     "name": "residual",
+     "dtype": "uint8",
+     "dims": [
+      "num_bytes"
+     ],
+     "shape": [
+      null
+     ],
+     "doc": "Every byte of the original file that is not a sample listed in 'segments', in file order, verbatim."
+    },
+    {
+     "name": "residual_runs",
+     "dtype": "int64",
+     "dims": [
+      "num_runs",
+      "offset_and_length"
+     ],
+     "shape": [
+      null,
+      2
+     ],
+     "doc": "Where the bytes of 'residual' go in the original file: for each run, in the order the runs are stored in 'residual', its byte offset in the original and its length in bytes."
+    }
+   ],
+   "groups": [
+    {
+     "name": "segments",
+     "neurodata_type_inc": "SampleSegments",
+     "doc": "Where each series' samples sit in the original file."
+    }
+   ]
+  },
+  {
+   "neurodata_type_def": "SampleSegments",
+   "neurodata_type_inc": "DynamicTable",
+   "doc": "One row for each dataset of samples in this file that came from the original file: where its samples sit there. Samples are stored in this file in HDF5's native form; 'byte_order' is the order they had in the original. When several channels take turns in the original (multiplexed samples), 'block_bytes' is the number of bytes this dataset has at each turn and 'block_skip' is the number of bytes from the start of one of its turns to the start of the next; both are 0 for samples that are contiguous in the original.",
+   "datasets": [
+    {
+     "name": "data_path",
+     "neurodata_type_inc": "VectorData",
+     "dtype": "text",
+     "doc": "Path in this file of the dataset holding the samples, for example /acquisition/sweep_0001_ch0/data."
+    },
+    {
+     "name": "offset",
+     "neurodata_type_inc": "VectorData",
+     "dtype": "int64",
+     "doc": "Byte offset of the first sample in the original file."
+    },
+    {
+     "name": "bytes_per_sample",
+     "neurodata_type_inc": "VectorData",
+     "dtype": "int64",
+     "doc": "Size of one sample in the original file, in bytes."
+    },
+    {
+     "name": "count",
+     "neurodata_type_inc": "VectorData",
+     "dtype": "int64",
+     "doc": "Number of samples."
+    },
+    {
+     "name": "byte_order",
+     "neurodata_type_inc": "VectorData",
+     "dtype": "text",
+     "doc": "Byte order of the samples in the original file: 'little' or 'big'."
+    },
+    {
+     "name": "block_bytes",
+     "neurodata_type_inc": "VectorData",
+     "dtype": "int64",
+     "doc": "Bytes of this dataset at each of its turns in the original, or 0 when its samples are contiguous."
+    },
+    {
+     "name": "block_skip",
+     "neurodata_type_inc": "VectorData",
+     "dtype": "int64",
+     "doc": "Bytes from the start of one turn to the start of the next, or 0 when the samples are contiguous."
+    }
+   ]
+  },
+  {
+   "neurodata_type_def": "RoundtripVoltageClampSeries",
+   "neurodata_type_inc": "VoltageClampSeries",
+   "doc": "A VoltageClampSeries with amplifier settings the acquisition program stored that NWB's VoltageClampSeries has no field for. Every field is optional and is present only when the original file holds the value for this series; values are as stored, converted to SI units.",
+   "datasets": [
+    {
+     "name": "capacitance_fast_amplitude_1",
+     "dtype": "float64",
+     "doc": "First amplitude of the fast (pipette) capacitance compensation, as stored (HEKA: sCFastAmp1).",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "farads",
+       "doc": "Unit of measurement for capacitance_fast_amplitude_1, which is fixed to 'farads'."
+      }
+     ]
+    },
+    {
+     "name": "capacitance_fast_amplitude_2",
+     "dtype": "float64",
+     "doc": "Second amplitude of the fast (pipette) capacitance compensation, as stored (HEKA: sCFastAmp2).",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "farads",
+       "doc": "Unit of measurement for capacitance_fast_amplitude_2, which is fixed to 'farads'."
+      }
+     ]
+    },
+    {
+     "name": "capacitance_fast_tau",
+     "dtype": "float64",
+     "doc": "Time constant of the fast (pipette) capacitance compensation, as stored (HEKA: sCFastTau).",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "seconds",
+       "doc": "Unit of measurement for capacitance_fast_tau, which is fixed to 'seconds'."
+      }
+     ]
+    },
+    {
+     "name": "liquid_junction_potential",
+     "dtype": "float64",
+     "doc": "The liquid junction potential setting the acquisition program stored with the amplifier's state for this series, as stored. It is the setting, not a statement that the recorded values were or were not corrected by it.",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "volts",
+       "doc": "Unit of measurement for liquid_junction_potential, which is fixed to 'volts'."
+      }
+     ]
+    },
+    {
+     "name": "pipette_offset",
+     "dtype": "float64",
+     "doc": "The pipette offset (zeroing potential) the acquisition program stored with the amplifier's state for this series, as stored.",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "volts",
+       "doc": "Unit of measurement for pipette_offset, which is fixed to 'volts'."
+      }
+     ]
+    },
+    {
+     "name": "holding_potential",
+     "dtype": "float64",
+     "doc": "The holding potential setting stored with the amplifier's state for this series (HEKA: sVHold).",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "volts",
+       "doc": "Unit of measurement for holding_potential, which is fixed to 'volts'."
+      }
+     ]
+    },
+    {
+     "name": "lowpass_filter_bandwidth",
+     "dtype": "float64",
+     "doc": "Bandwidth of the amplifier's low-pass filter on the recorded current, as stored (HEKA: sF2Bandwidth, the second current filter; Axon: fTelegraphFilter, the telegraphed filter setting).",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "hertz",
+       "doc": "Unit of measurement for lowpass_filter_bandwidth, which is fixed to 'hertz'."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "neurodata_type_def": "RoundtripCurrentClampSeries",
+   "neurodata_type_inc": "CurrentClampSeries",
+   "doc": "A CurrentClampSeries with amplifier settings the acquisition program stored that NWB's CurrentClampSeries has no field for. Every field is optional and is present only when the original file holds the value for this series; values are as stored, converted to SI units.",
+   "datasets": [
+    {
+     "name": "liquid_junction_potential",
+     "dtype": "float64",
+     "doc": "The liquid junction potential setting the acquisition program stored with the amplifier's state for this series, as stored. It is the setting, not a statement that the recorded values were or were not corrected by it.",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "volts",
+       "doc": "Unit of measurement for liquid_junction_potential, which is fixed to 'volts'."
+      }
+     ]
+    },
+    {
+     "name": "pipette_offset",
+     "dtype": "float64",
+     "doc": "The pipette offset (zeroing potential) the acquisition program stored with the amplifier's state for this series, as stored.",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "volts",
+       "doc": "Unit of measurement for pipette_offset, which is fixed to 'volts'."
+      }
+     ]
+    },
+    {
+     "name": "lowpass_filter_bandwidth",
+     "dtype": "float64",
+     "doc": "Bandwidth of the amplifier's low-pass filter on the recorded signal, as telegraphed to the acquisition program (Axon: fTelegraphFilter).",
+     "quantity": "?",
+     "attributes": [
+      {
+       "name": "unit",
+       "dtype": "text",
+       "value": "hertz",
+       "doc": "Unit of measurement for lowpass_filter_bandwidth, which is fixed to 'hertz'."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

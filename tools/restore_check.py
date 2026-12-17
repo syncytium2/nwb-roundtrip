@@ -10,7 +10,7 @@ import hashlib, json, sys
 import h5py
 import numpy as np
 
-VERSION = "0.0.2"
+VERSION = "0.1.0"
 
 
 def put(out, s, raw):
@@ -35,12 +35,31 @@ def put(out, s, raw):
         out[at:at + total % block] = raw[whole * block:]
 
 
+def read_map(f):
+    """The original's name, size and SHA-256, the residual and its runs, and the segments: from /general/original_file
+    (the ndx-roundtrip extension), or from /scratch as the first versions wrote them."""
+    text = lambda x: x.decode() if isinstance(x, bytes) else str(x)
+    if "general/original_file" in f:
+        o = f["general/original_file"]
+        t = o["segments"]
+        col = lambda name: t[name][()]
+        segments = [
+            {"path": text(p), "offset": int(off), "bytesPerSample": int(bps), "count": int(n), "littleEndian": text(order) == "little",
+             "blockBytes": int(bb), "blockSkip": int(bs)}
+            for p, off, bps, n, order, bb, bs in zip(col("data_path"), col("offset"), col("bytes_per_sample"), col("count"), col("byte_order"), col("block_bytes"), col("block_skip"))
+        ]
+        m = {"original": {"name": text(o.attrs["file_name"]), "size": int(o.attrs["size"]), "sha256": text(o.attrs["sha256"])},
+             "residual": [(int(a), int(b)) for a, b in o["residual_runs"][()]], "segments": segments}
+        return m, o["residual"][()]
+    m = f["scratch/nwb_roundtrip_map"][()]
+    return json.loads(text(m)), f["scratch/nwb_roundtrip_residual"][()]
+
+
 def rebuild(path):
     with h5py.File(path, "r") as f:
-        m = f["scratch/nwb_roundtrip_map"][()]
-        m = json.loads(m.decode() if isinstance(m, bytes) else m)
+        m, residual = read_map(f)
         out = np.zeros(m["original"]["size"], dtype=np.uint8)
-        residual = np.frombuffer(f["scratch/nwb_roundtrip_residual"][()].tobytes(), dtype=np.uint8)
+        residual = np.frombuffer(residual.tobytes(), dtype=np.uint8)
         at = 0
         for start, length in m["residual"]:
             out[start:start + length] = residual[at:at + length]
@@ -85,6 +104,12 @@ def main():
                 print(f"    {name}: {type(s).__name__}, {s.data.shape[0]} samples of {s.data.dtype}, unit {s.unit}, conversion {s.conversion!r}, rate {s.rate!r} Hz, starts {s.starting_time!r} s")
             # the standard layer against the original's bytes: data * conversion from pynwb, and the raw samples
             first = nwb.acquisition[list(nwb.acquisition)[0]]
+            extra = {k: getattr(first, k) for k in ("gain", "capacitance_fast_amplitude_1", "capacitance_fast_amplitude_2", "capacitance_fast_tau", "liquid_junction_potential", "pipette_offset", "holding_potential", "lowpass_filter_bandwidth", "whole_cell_capacitance_comp", "resistance_comp_correction", "bias_current") if getattr(first, k, None) is not None}
+            if extra:
+                print("    its amplifier settings, as pynwb reads them: " + ", ".join(f"{k} {float(v):.6g}" for k, v in extra.items()))
+            if "original_file" in nwb.lab_meta_data:
+                o = nwb.lab_meta_data["original_file"]
+                print(f"    original_file ({type(o).__name__}): {o.file_name}, {o.size} bytes, {o.format}, by {o.converter}; segments table of {len(o.segments)} row(s)")
             print(f"    first series in SI units: min {float(np.min(first.data[:]) * first.conversion + first.offset):.6g}, max {float(np.max(first.data[:]) * first.conversion + first.offset):.6g} {first.unit}")
     for w in caught:
         print(f"  pynwb warning: {w.category.__name__}: {str(w.message)[:200]}")

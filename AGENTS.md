@@ -25,6 +25,19 @@ separate from cerebro and callable from it, with a Python wrapper to come.
 - **`src/` uses only erasable TypeScript** and imports with `.ts` extensions: plain `node` runs it.
 - The Python environment for NWB on Tony's computers is `~/.venvs/nwb`; do not make another.
 
+## The extension
+
+`spec/ndx-roundtrip.*.yaml` (JSON, which is YAML) is the one definition: the converter stores it in every file, and
+`test/extension.test.ts` fails if the converter writes a field it does not define. Change a field there first, and
+raise the namespace's version. `schema/core-cache.json` is NWB's own schema as pynwb caches it
+(`~/.venvs/nwb/bin/python -I tools/dump_core_specs.py schema/core-cache.json` remakes it; the NWB version written is the one in it).
+
+## The demonstration
+
+Tony, 2026-12-17: the first version must demonstrate that it is lossless. `docs/demonstration.md` is that record, made by
+`node src/cli.ts verify fixtures/simulated-lp.dat PYABF/data/abfs/*.abf --report docs/demonstration.md`. Remake it when the
+version changes. Only public and simulated files go in it; never a recording of the lab's.
+
 ## To do, in order
 
 - PatchMaster recordings left as separate files by a crash: bring in cerebro's repair tool (`scripts/heka-recover.ts`,

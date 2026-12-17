@@ -65,6 +65,8 @@ if (command === "describe") {
       }
       console.log(`${file}\n  ${plan.summary}\n  start: ${plan.start ?? "not in the file"}\n  ${plan.series.length} series; samples are ${sampleBytes} of ${bytes.byteLength} bytes (${(100 * sampleBytes / bytes.byteLength).toFixed(1)}%)`);
       for (const [k, n] of kinds) console.log(`    ${n} x ${k}`);
+      if (plan.stimulus?.length) console.log(`  ${plan.stimulus.length} command series made from the epoch table`);
+      for (const a of plan.annotations ?? []) console.log(`  ${a.times.length} tag(s)`);
     } catch (e) {
       failed++;
       console.log(`${file}\n  cannot be converted: ${(e as Error).message}`);

@@ -2,7 +2,8 @@
 // the file's single block of data.
 
 import { modeName, readAbf, type AbfChannel, type AbfLayout } from "./abf.ts";
-import type { Plan, SeriesPlan } from "./plan.ts";
+import { commandOf, epochTable } from "./abfStimulus.ts";
+import type { AnnotationPlan, Plan, SeriesPlan, StimulusPlan } from "./plan.ts";
 
 const PREFIX: Record<string, number> = { "": 1, p: 1e-12, n: 1e-9, u: 1e-6, m: 1e-3, k: 1e3, M: 1e6 };
 
@@ -74,12 +75,57 @@ export function planAbf(bytes: Uint8Array): { plan: Plan; abf: AbfLayout } {
       });
     }
   }
+  // the command of each output whose epoch table decides it; the table itself and the reason, for every output
+  const stimulus: StimulusPlan[] = [];
+  const outputs: Record<string, unknown>[] = [];
+  const starts: number[] = [];
+  let at = 0;
+  for (const sweep of abf.sweeps) {
+    starts.push(sweep.start ?? at);
+    at = starts[starts.length - 1] + sweep.samples * abf.dt;
+  }
+  for (const d of abf.dacs ?? []) {
+    const command = commandOf(abf, d);
+    const si = siOf(d.unit);
+    const table = {
+      output: `DAC ${d.dac}`, name: d.name, unit: d.unit, holdingLevel: d.holding, waveformOn: d.enabled,
+      waveformSource: d.source === 0 ? "none" : d.source === 1 ? "epoch table" : d.source === 2 ? "stimulus file" : `source ${d.source}`,
+      betweenSweeps: d.holdsLastLevel ? "stays at the last epoch's level" : "returns to the holding level", epochs: epochTable(d),
+    };
+    if ("why" in command) {
+      outputs.push({ ...table, commandSeries: `none: ${command.why}` });
+      continue;
+    }
+    outputs.push({ ...table, commandSeries: `/stimulus/presentation/sweep_NNNN_dac${d.dac}...: made from this table${command.cut ? "; the epochs of some sweep run past its end and are cut there" : ""}` });
+    abf.sweeps.forEach((sweep, k) => {
+      const name = `sweep_${String(sweep.index).padStart(digits, "0")}_dac${d.dac}${safe(d.name) ? "_" + safe(d.name) : ""}`;
+      stimulus.push({
+        name, unit: si.unit,
+        description: `The command on DAC ${d.dac} "${d.name}" during sweep ${sweep.index} of ${abf.sweeps.length}, made from the protocol's epoch table: the ABF file does not record the command, and these samples are not in it. The file does not say which input recorded the cell this output drove.`,
+        comments: { madeFrom: "epoch table", unitAsStored: d.unit, ...table, startTimeFromFile: sweep.start !== null, rules: "Axon's, as pyABF's waveform.py applies them: the first 1/64 of the sweep precedes the first epoch" },
+        conversion: si.si, startingTime: starts[k], rate: 1 / abf.dt,
+        data: () => command.sweep(k),
+      });
+    });
+  }
+  const live = outputs.filter((o) => o.waveformOn || (o.epochs as unknown[]).length > 0);
+  const stimulusNotes = abf.dacs === null
+    ? `ABF ${abf.versionText} keeps its protocol where this reader does not read it (the short header, before version 1.6): no command was made. The header is in /general/original_file/residual, verbatim.`
+    : [
+      `What the ABF header says of its analog outputs, as stored (levels in each output's unit, durations in samples of one channel). An ABF file does not record the command it sent: a command series in /stimulus/presentation was made from the epoch table, and only where the table alone decides every sample (episodic stimulation, sweeps of one length, step epochs only, no user list, no alternating outputs).${abf.userList ? " A user list is on in this protocol." : ""}${abf.alternating ? " The protocol alternates its outputs between sweeps." : ""} The whole header is in /general/original_file/residual, verbatim.`,
+      JSON.stringify(live.length ? live : "no output has a waveform on or an epoch that is on"),
+    ].join("\n");
+  const annotations: AnnotationPlan[] = abf.tags.length ? [{
+    name: "tags",
+    description: `The ${abf.tags.length} tag(s) made during the recording, as Clampex stored them: each a time from the file's start and a comment.`,
+    times: abf.tags.map((t) => t.time), texts: abf.tags.map((t) => t.comment),
+  }] : [];
   const plan: Plan = {
     format: abf.version === 1 ? "abf1" : "abf2",
     summary: `Axon ABF ${abf.versionText} recording${abf.creator ? ` written by ${abf.creator}` : ""}, ${modeName(abf.mode)}, ${abf.sweeps.length} sweep(s) of ${nch} channel(s)${abf.protocolPath ? `, protocol ${abf.protocolPath}` : ""}.${abf.flags.length ? " " + abf.flags.join(" ") : ""}`,
     start: abf.start,
-    deviceDescription: `Digitizer and amplifier(s) as the ABF ${abf.versionText} header describes them. The whole header (protocol, epochs, telegraphs, tags) is carried verbatim; the stimulus is not decoded yet.`,
-    electrodes, series,
+    deviceDescription: `Digitizer and amplifier(s) as the ABF ${abf.versionText} header describes them. The whole header (protocol, epochs, telegraphs, tags) is carried verbatim. What it says of the stimulus is in /general/stimulus.`,
+    electrodes, series, stimulus, stimulusNotes, annotations,
     residualNote: "the ABF header and its sections (protocol, channels, epochs, strings, synch array, tags and the rest), padding, and any samples the header does not account for",
   };
   return { plan, abf };

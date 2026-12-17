@@ -22,7 +22,7 @@ import { datSeries, planDat } from "./dat.ts";
 import type { Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.1.1";
+export const VERSION = "0.2.0";
 const NDX = "ndx-roundtrip";
 const ORIGINAL = "general/original_file";
 // what the first versions wrote, still read
@@ -207,6 +207,40 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
       g.create_dataset({ name: x.name, data: f64(x.value), shape: [], dtype: "<d" }).create_attribute("unit", x.unit);
     }
     s.extra?.(g);
+  }
+
+  // commands made from the protocol: not in the original file, so no part of the byte map
+  const presentation = f.get("stimulus/presentation") as Group;
+  for (const s of plan.stimulus ?? []) {
+    const g = presentation.create_group(s.name);
+    typed(g, "TimeSeries");
+    g.create_attribute("description", s.description);
+    g.create_attribute("comments", JSON.stringify(s.comments));
+    const values = s.data();
+    const data = g.create_dataset({
+      name: "data", data: values, shape: [values.length], dtype: "<d",
+      ...(opts.gzip && values.length > 0 ? { chunks: [Math.min(values.length, 1 << 18)], compression: opts.gzip } : {}),
+    });
+    data.create_attribute("conversion", s.conversion, [], "<d");
+    data.create_attribute("offset", 0, [], "<d");
+    data.create_attribute("resolution", -1, [], "<d");
+    data.create_attribute("unit", s.unit);
+    const st = g.create_dataset({ name: "starting_time", data: f64(s.startingTime), shape: [], dtype: "<d" });
+    st.create_attribute("rate", s.rate, [], "<d");
+    st.create_attribute("unit", "seconds");
+  }
+  if (plan.stimulusNotes) text(general, "stimulus", plan.stimulusNotes);
+  for (const a of plan.annotations ?? []) {
+    const g = acquisition.create_group(a.name);
+    typed(g, "AnnotationSeries");
+    g.create_attribute("description", a.description);
+    g.create_attribute("comments", "no comments");
+    const data = g.create_dataset({ name: "data", data: a.texts, shape: [a.texts.length] });
+    data.create_attribute("resolution", -1, [], "<d");
+    data.create_attribute("unit", "n/a");
+    const t = g.create_dataset({ name: "timestamps", data: Float64Array.from(a.times), shape: [a.times.length], dtype: "<d" });
+    t.create_attribute("interval", 1, [], "<i");
+    t.create_attribute("unit", "seconds");
   }
 
   // the original file: its residual, and where every byte goes (ndx-roundtrip: OriginalFile, SampleSegments)

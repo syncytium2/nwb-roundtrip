@@ -46,6 +46,49 @@ export interface AbfChannel {
   highpassHz: number | null;
 }
 
+/** One column of Clampex's waveform editor: an epoch of one DAC's command, as stored. */
+export interface AbfEpoch {
+  /** From 0; Clampex letters them A, B, C ... */
+  index: number;
+  /** nEpochType: 0 off, 1 step, 2 ramp, 3 pulse train, 4 triangle train, 5 cosine train, 7 biphasic train. */
+  type: number;
+  /** In the DAC's unit, for the first sweep, and what is added each sweep. */
+  level: number;
+  levelInc: number;
+  /** In samples of one channel, for the first sweep, and what is added each sweep. */
+  duration: number;
+  durationInc: number;
+  /** ABF 2 only (trains); 0 in ABF 1. */
+  pulsePeriod: number;
+  pulseWidth: number;
+}
+
+/** An analog output and the command Clampex was set to put on it. */
+export interface AbfDac {
+  dac: number;
+  name: string;
+  /** As the header gives it ("mV", "pA"); µ is written u. */
+  unit: string;
+  /** fDACHoldingLevel, in `unit`. */
+  holding: number;
+  /** nWaveformEnable. */
+  enabled: boolean;
+  /** nWaveformSource: 0 none, 1 the epoch table, 2 a stimulus file. */
+  source: number;
+  /** nInterEpisodeLevel: false, the output returns to the holding level between sweeps; true, it stays at the last epoch's level. */
+  holdsLastLevel: boolean;
+  /** The epochs that are not off, in order. */
+  epochs: AbfEpoch[];
+}
+
+export interface AbfTag {
+  /** Seconds from the file's start, by the same clock as the sweeps' starts. */
+  time: number;
+  comment: string;
+  /** nTagType: 0 time, 1 comment, 2 external, 3 voice. */
+  type: number;
+}
+
 export interface AbfSweep {
   /** From 1. */
   index: number;
@@ -80,6 +123,13 @@ export interface AbfLayout {
   dataSamples: number;
   /** Things a reader should know, as sentences. */
   flags: string[];
+  /** The analog outputs, or null where the header version keeps them somewhere this reader does not know (ABF 1 before 1.6). */
+  dacs: AbfDac[] | null;
+  /** True when a user list varies a parameter of the protocol from sweep to sweep: the epoch table alone is then not the command. */
+  userList: boolean;
+  /** True when the protocol alternates its DAC outputs between sweeps (ABF 2's nAlternateDACOutputState). */
+  alternating: boolean;
+  tags: AbfTag[];
 }
 
 const MODES: Record<number, string> = { 1: "event-driven, variable length", 2: "event-driven, fixed length", 3: "gap-free", 4: "oscilloscope", 5: "episodic" };
@@ -191,7 +241,32 @@ function readV1(b: Uint8Array, v: DataView): AbfLayout {
   const mode = i16(8);
   const raw: Raw = { mode, episodes: i32(16), perEpisode: i32(138), sampleIntervalUs, synchUnitUs: f32(130), synchStart: i32(92) * BLOCK, synchCount: i32(92) > 0 ? i32(96) : 0 };
   const creatorVersion = extended ? " " + [5798, 5800, 5802, 5804].map(i16).join(".") : "";
+  // the command: two DACs with ten epochs each, in the part of the header added at version 1.6
+  let dacs: AbfDac[] | null = null;
+  if (extended) {
+    dacs = [0, 1].map((d) => {
+      const epochs: AbfEpoch[] = [];
+      for (let e = 0; e < 10; e++) {
+        const k = 10 * d + e;
+        const type = i16(2308 + 2 * k);
+        if (type !== 0) epochs.push({ index: e, type, level: f32(2348 + 4 * k), levelInc: f32(2428 + 4 * k), duration: i32(2508 + 4 * k), durationInc: i32(2588 + 4 * k), pulsePeriod: 0, pulseWidth: 0 });
+      }
+      return {
+        dac: d, name: text(b, 1306 + 10 * d, 10), unit: text(b, 1346 + 8 * d, 8), holding: f32(1394 + 4 * d),
+        enabled: i16(2296 + 2 * d) !== 0, source: i16(2300 + 2 * d), holdsLastLevel: i16(2304 + 2 * d) !== 0, epochs,
+      };
+    });
+  }
+  const userList = extended && [0, 1, 2, 3].some((k) => i16(3360 + 2 * k) !== 0);
+  // tags: 64 bytes each, their time in synch time units (multiplexed samples when the unit is 0)
+  const tags: AbfTag[] = [];
+  const tagStart = i32(44) * BLOCK, tagCount = i32(48);
+  const tagTick = (f32(130) > 0 ? f32(130) : sampleIntervalUs) / 1e6;
+  if (tagStart > 0 && tagCount > 0 && tagStart + 64 * tagCount <= b.byteLength) {
+    for (let k = 0; k < tagCount; k++) tags.push({ time: i32(tagStart + 64 * k) * tagTick, comment: text(b, tagStart + 64 * k + 4, 56), type: i16(tagStart + 64 * k + 60) });
+  }
   return {
+    dacs, userList, alternating: false, tags,
     version: 1, versionText, creator: `${text(b, 294, 16)}${creatorVersion}`.trim(), mode, start,
     protocolPath: extended ? text(b, 4898, 256) : "", float, dt: (sampleIntervalUs * nch) / 1e6, channels,
     ...head, ...sweepsOf(b, v, head, nch, raw, flags), flags,
@@ -209,6 +284,7 @@ function readV2(b: Uint8Array, v: DataView): AbfLayout {
   const inFile = (s: { start: number; size: number; count: number }, n = s.count) => s.start > 0 && s.start + s.size * n <= b.byteLength;
   const flags: string[] = [];
   const protocol = section(76), adcs = section(92), strings = section(220), data = section(236), synch = section(316);
+  const dacSection = section(108), epochSection = section(156), userSection = section(172), tagSection = section(252);
   if (!inFile(protocol, 1) || protocol.size < 122) throw new Error("ABF 2 file with no protocol section");
   if (!inFile(adcs) || adcs.count < 1 || adcs.size < 82) throw new Error("ABF 2 file with no ADC section");
   // indexed strings: a 44-byte header, then strings each ended by a zero byte, counted from 1
@@ -253,9 +329,50 @@ function readV2(b: Uint8Array, v: DataView): AbfLayout {
     mode, episodes: v.getUint32(12, true), perEpisode: v.getInt32(p + 22, true), sampleIntervalUs: sequenceUs / nch,
     synchUnitUs: v.getFloat32(p + 14, true), synchStart: synch.start, synchCount: synch.start > 0 && synch.size === 8 ? synch.count : 0,
   };
+  // the command: one entry per DAC, and one per epoch of each DAC
+  const dacs: AbfDac[] = [];
+  if (inFile(dacSection) && dacSection.size >= 46) {
+    for (let k = 0; k < dacSection.count; k++) {
+      const a = dacSection.start + k * dacSection.size;
+      const dac = v.getInt16(a, true);
+      const epochs: AbfEpoch[] = [];
+      if (inFile(epochSection) && epochSection.size >= 30) {
+        for (let e = 0; e < epochSection.count; e++) {
+          const q = epochSection.start + e * epochSection.size;
+          if (v.getInt16(q + 2, true) !== dac || v.getInt16(q + 4, true) === 0) continue;
+          epochs.push({
+            index: v.getInt16(q, true), type: v.getInt16(q + 4, true), level: v.getFloat32(q + 6, true), levelInc: v.getFloat32(q + 10, true),
+            duration: v.getInt32(q + 14, true), durationInc: v.getInt32(q + 18, true), pulsePeriod: v.getInt32(q + 22, true), pulseWidth: v.getInt32(q + 26, true),
+          });
+        }
+      }
+      dacs.push({
+        dac, name: name(v.getInt32(a + 24, true)), unit: name(v.getInt32(a + 28, true)), holding: v.getFloat32(a + 12, true),
+        enabled: v.getInt16(a + 40, true) !== 0, source: v.getInt16(a + 42, true), holdsLastLevel: v.getInt16(a + 44, true) !== 0, epochs,
+      });
+    }
+  }
+  // a user list entry: its list number, whether it is on, the parameter it varies
+  let userList = false;
+  if (inFile(userSection) && userSection.size >= 6) {
+    for (let k = 0; k < userSection.count; k++) {
+      const a = userSection.start + k * userSection.size;
+      if (v.getInt16(a + 2, true) !== 0 || v.getInt16(a + 4, true) > 0) userList = true;
+    }
+  }
+  const alternating = protocol.size >= 184 && v.getInt16(p + 182, true) !== 0;
+  const tags: AbfTag[] = [];
+  const tagTick = (v.getFloat32(p + 14, true) > 0 ? v.getFloat32(p + 14, true) : sequenceUs / nch) / 1e6;
+  if (inFile(tagSection) && tagSection.size >= 64) {
+    for (let k = 0; k < tagSection.count; k++) {
+      const a = tagSection.start + k * tagSection.size;
+      tags.push({ time: v.getInt32(a, true) * tagTick, comment: text(b, a + 4, 56), type: v.getInt16(a + 60, true) });
+    }
+  }
   const ver = [7, 6, 5, 4].map((o) => b[o]).join(".");
   const creator = `${name(v.getUint32(60, true))} ${[59, 58, 57, 56].map((o) => b[o]).join(".")}`.trim();
   return {
+    dacs, userList, alternating, tags,
     version: 2, versionText: ver, creator, mode, start, protocolPath: name(v.getUint32(72, true)), float, dt: sequenceUs / 1e6, channels,
     ...head, ...sweepsOf(b, v, head, nch, raw, flags), flags,
   };

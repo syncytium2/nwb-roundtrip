@@ -48,7 +48,10 @@ version changes. Only public and simulated files go in it; never a recording of 
 
 - PatchMaster recordings left as separate files by a crash: bring in cerebro's repair tool (`scripts/heka-recover.ts`,
   `docs/heka-recover.md`, ADR 44e8 there) so they can be repaired and converted (Tony, 2026-12-17: after ABF).
-- ABF: the epoch table and stimulus as NWB stimulus series; tags; a real file from the lab.
+- ABF: ramps and trains as command waveforms, once a file's command is known from Clampex itself (the decision and
+  its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); pairing a
+  command with its response from the word of the person converting; a real file from the lab.
+- PatchMaster: the stimulus tree as NWB stimulus series.
 
 ## Commands
 

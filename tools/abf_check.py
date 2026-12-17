@@ -6,7 +6,14 @@ For each file: convert it with `node src/cli.ts convert` into a temporary folder
   1. rebuild the original from the NWB file with h5py (tools/restore_check.py, no code shared with the converter)
      and compare it with the ABF file byte for byte;
   2. read every series with h5py, apply conversion and offset, and compare with what pyABF reads from the ABF file:
-     every sample of every channel, the channel's unit, the sampling rate and the count of samples.
+     every sample of every channel, the channel's unit, the sampling rate and the count of samples;
+  3. compare every command series (made from the epoch table) with pyABF's sweepC for the same output and sweep, and
+     the tags (time and comment) with pyABF's. For ABF 1 only the epochs are compared, not the stretches before and
+     after them: pyABF takes an ABF 1 file's holding level from its first epoch's level, which is not the holding level.
+     Two known differences from pyABF in the tags are allowed for, and said here: pyABF drops a character that is not
+     ASCII from a comment (this tool keeps it), and for an ABF 1 file pyABF times a tag in sample intervals divided by
+     the channel count, where Axon's header gives tag times in synch time units (fSynchTimeUnit) when that is not 0,
+     as it does the sweeps' starts. The check applies Axon's unit to pyABF's count.
 Needs pyabf importable (PYTHONPATH to a pyABF checkout's src/ will do). Nothing is kept.
 """
 import json, os, re, subprocess, sys, tempfile
@@ -16,7 +23,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from restore_check import rebuild  # noqa: E402
 
-VERSION = "0.0.2"
+VERSION = "0.1.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = {"": 1, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6}
 
@@ -44,6 +51,8 @@ def check(path, tmp):
         by_channel = {}
         for name in sorted(f["acquisition"]):
             g = f["acquisition"][name]
+            if not re.search(r"_ch(\d+)", name):
+                continue
             ch = int(re.search(r"_ch(\d+)", name).group(1))
             by_channel.setdefault(ch, []).append(g)
         if len(by_channel) != abf.channelCount:
@@ -74,6 +83,55 @@ def check(path, tmp):
         sweeps = max(len(g) for g in by_channel.values())
         if sweeps != abf.sweepCount:
             problems.append(f"{sweeps} sweeps, pyABF reads {abf.sweepCount}")
+        # the commands
+        made = {}
+        for name in sorted(f["stimulus/presentation"]):
+            made.setdefault(int(re.search(r"_dac(\d+)", name).group(1)), []).append(f["stimulus/presentation"][name])
+        check.commands = 0
+        for dac, groups in sorted(made.items()):
+            if len(groups) != abf.sweepCount:
+                problems.append(f"DAC {dac}: {len(groups)} command series, pyABF reads {abf.sweepCount} sweeps")
+                continue
+            if dac >= abf.channelCount:
+                continue  # pyABF gives a command only for an output whose number is also a channel's position
+            unit = json.loads(groups[0].attrs["comments"])["unitAsStored"]
+            first = abf.sweepPointCount // 64
+            table = json.loads(groups[0].attrs["comments"])["epochs"]
+            for k, g in enumerate(groups):
+                abf.setSweep(k, channel=dac)
+                theirs = np.asarray(abf.sweepC, dtype=np.float64)
+                mine = g["data"][()] * g["data"].attrs["conversion"] / si_factor(unit)
+                if len(mine) != len(theirs):
+                    problems.append(f"DAC {dac} sweep {k + 1}: {len(mine)} command samples, pyABF {len(theirs)}")
+                    break
+                a, b = 0, len(mine)
+                if abf.abfVersion["major"] == 1:
+                    a = first
+                    b = min(b, first + sum(e["firstDuration_samples"] + e["durationIncrement_samples"] * k for e in table))
+                d = float(np.max(np.abs(mine[a:b] - theirs[a:b]))) if b > a else 0.0
+                if not d <= 1e-9 * max(1.0, float(np.max(np.abs(theirs[a:b]))) if b > a else 1.0):
+                    problems.append(f"DAC {dac} sweep {k + 1}: command differs from pyABF's sweepC by up to {d:.3g} {unit}")
+                    break
+                check.commands += 1
+        # the tags
+        tags = f["acquisition"].get("tags")
+        mine_tags = [] if tags is None else list(zip(tags["timestamps"][()].tolist(), [t.decode() if isinstance(t, bytes) else t for t in tags["data"][()]]))
+        theirs_tags = list(zip(abf.tagTimesSec, [c.replace("µ", "u").strip() for c in abf.tagComments]))
+        if abf.abfVersion["major"] == 1:
+            import struct
+            head = open(path, "rb").read(134)
+            nch, interval, synch = struct.unpack_from("<h", head, 120)[0], struct.unpack_from("<f", head, 122)[0], struct.unpack_from("<f", head, 130)[0]
+            if synch > 0:
+                theirs_tags = [(t * synch / (interval / nch), c) for t, c in theirs_tags]
+        ascii_only = lambda c: "".join(ch for ch in c if ord(ch) < 128).strip()
+        check.tags = len(mine_tags)
+        if len(mine_tags) != len(theirs_tags):
+            problems.append(f"{len(mine_tags)} tags, pyABF reads {len(theirs_tags)}")
+        else:
+            for (t1, c1), (t2, c2) in zip(mine_tags, theirs_tags):
+                if abs(t1 - t2) > 1e-5 + 1e-6 * abs(t2) or ascii_only(c1) != ascii_only(c2):
+                    problems.append(f"tag {c1!r} at {t1}, pyABF {c2!r} at {t2}")
+                    break
     check.worst = worst
     return problems
 
@@ -101,7 +159,7 @@ def main():
                 for p in problems:
                     print(f"        {p}")
             else:
-                print(f"ok    {path}: rebuilt byte for byte; samples agree with pyABF to {check.worst:.1e} of full scale")
+                print(f"ok    {path}: rebuilt byte for byte; samples agree with pyABF to {check.worst:.1e} of full scale; {check.commands} command series and {check.tags} tag(s) agree")
     print(f"{len(files) - failed} of {len(files)} agree with pyABF and rebuild byte for byte")
     return 1 if failed else 0
 

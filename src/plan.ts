@@ -37,6 +37,34 @@ export interface SeriesPlan {
   extra?: (group: unknown) => void;
 }
 
+/**
+ * A command waveform made from what the file says of its protocol. Its samples are not in the original file: nothing
+ * of the round trip rests on it.
+ */
+export interface StimulusPlan {
+  /** The group's name under /stimulus/presentation. */
+  name: string;
+  unit: string;
+  description: string;
+  comments: Record<string, unknown>;
+  /** data * conversion is in `unit`. */
+  conversion: number;
+  startingTime: number;
+  rate: number;
+  /** Made when the series is written, so a long file's commands are not all in memory at once. */
+  data: () => Float64Array;
+}
+
+/** Notes made during the recording, each at a time. */
+export interface AnnotationPlan {
+  /** The group's name under /acquisition. */
+  name: string;
+  description: string;
+  /** Seconds from the plan's start. */
+  times: number[];
+  texts: string[];
+}
+
 export interface Plan {
   /** The byte map's name for the kind of file. */
   format: "patchmaster-bundle" | "abf1" | "abf2";
@@ -47,6 +75,10 @@ export interface Plan {
   deviceDescription: string;
   electrodes: { name: string; description: string }[];
   series: SeriesPlan[];
+  stimulus?: StimulusPlan[];
+  /** For /general/stimulus: what the file says of its stimulus, and what was and was not made of it. */
+  stimulusNotes?: string;
+  annotations?: AnnotationPlan[];
   /** What the residual holds, for the note on it. */
   residualNote: string;
 }

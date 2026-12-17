@@ -3,3 +3,4 @@ out/
 *.nwb
 .venv/
 data/
+__pycache__

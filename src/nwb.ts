@@ -1,20 +1,25 @@
-// PatchMaster .dat to NWB and back.
+// A recording to NWB and back.
 //
 // The NWB file holds three things:
-//   1. Standard NWB: one series per trace under /acquisition, its data the samples exactly as stored (same integer or
-//      float type), with the scale to SI units, the unit, the sampling rate and the real start time beside them.
+//   1. Standard NWB: one series per trace (PatchMaster) or per channel of a sweep (ABF) under /acquisition, its data
+//      the samples exactly as stored (same integer or float type), with the scale to SI units, the unit, the sampling
+//      rate and the start time beside them.
 //   2. /scratch/nwb_roundtrip_residual: every byte of the original that is not a sample of one of those series.
 //   3. /scratch/nwb_roundtrip_map: where each series' samples and each run of the residual sit in the original (JSON),
 //      with the original's name, size and SHA-256.
 // From 1, 2 and 3 the original file is rebuilt and its SHA-256 compared. convert does that itself before it reports.
 
 import { createHash, randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import h5wasm from "h5wasm/node";
-import { gather, rangesOf, rebuild, residualRanges, swapped, type Segment } from "./byteMap.ts";
-import { planDat, type DatPlan, type DatTrace } from "./dat.ts";
+import { isAbf } from "./abf.ts";
+import { planAbf } from "./abfPlan.ts";
+import { gather, gatherSegment, rebuild, residualRanges, swapped, type Segment } from "./byteMap.ts";
+import { datSeries, planDat } from "./dat.ts";
+import type { Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.0.1";
+export const VERSION = "0.0.2";
 const NWB_VERSION = "2.7.0";
 const MAP = "nwb_roundtrip_map";
 const RESIDUAL = "nwb_roundtrip_residual";
@@ -22,7 +27,7 @@ const RESIDUAL = "nwb_roundtrip_residual";
 export interface ByteMap {
   tool: string;
   toolVersion: string;
-  format: "patchmaster-bundle";
+  format: Plan["format"];
   original: { name: string; size: number; sha256: string };
   /** [offset, length] of each run of the residual, in the order its bytes are stored. */
   residual: [number, number][];
@@ -32,8 +37,6 @@ export interface ByteMap {
 export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 type Group = InstanceType<typeof h5wasm.Group>;
-type Dtype = "<h" | "<i" | "<f" | "<d";
-const DTYPE: Record<string, Dtype> = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
 
 function typed(g: { create_attribute: Group["create_attribute"] }, type: string) {
   g.create_attribute("namespace", "core");
@@ -48,49 +51,56 @@ function asTyped(bytes: Uint8Array, dtype: Dtype) {
   return dtype === "<h" ? new Int16Array(b) : dtype === "<i" ? new Int32Array(b) : dtype === "<f" ? new Float32Array(b) : new Float64Array(b);
 }
 
-/** Which NWB type a trace is, and its unit in NWB's words. */
-function kindOf(t: DatTrace): { type: string; unit: string } {
-  const { yUnit, recordingMode, amplIndex } = t.trace;
-  const unit = yUnit === "V" ? "volts" : yUnit === "A" ? "amperes" : yUnit || "unknown";
-  if (amplIndex === 0) return { type: "TimeSeries", unit };
-  if (yUnit === "V" && recordingMode === "CClamp") return { type: "CurrentClampSeries", unit };
-  if (yUnit === "A" && recordingMode !== "CClamp" && recordingMode !== null) return { type: "VoltageClampSeries", unit };
-  // an amplifier channel that is neither the voltage of a current clamp nor the current of a voltage clamp
-  return { type: "PatchClampSeries", unit };
-}
-
 export interface Converted {
   map: ByteMap;
+  format: Plan["format"];
   series: number;
   samples: number;
+  sampleBytes: number;
   residualBytes: number;
   nwbBytes: number;
   /** SHA-256 of the file rebuilt from the NWB just written; equal to map.original.sha256 or convert throws. */
   rebuiltSha256: string;
+  /** The recording's start as written, and whether the file gave it. */
+  start: string;
+  startFromFile: boolean;
 }
 
 export interface Options {
   /** The original file's name, kept so restore can give it back. */
   name: string;
-  /** The acquisition computer's offset from UTC, e.g. "-05:00". The file does not hold one; without it the NWB times carry none. */
+  /** The acquisition computer's offset from UTC, e.g. "-05:00". No format here holds one; without it the NWB times carry none. */
   utcOffset?: string;
+  /** When the recording began, "YYYY-MM-DDTHH:MM:SS", for a file that does not say. Never used when the file says. */
+  start?: string;
+  /** Only for a round-trip check whose NWB file is thrown away: write a file that gives no date with a placeholder. */
+  placeholderStart?: boolean;
   /** gzip level for the samples, 0 to 9; 0 stores them uncompressed. */
   gzip?: number;
 }
 
-export async function datToNwb(bytes: Uint8Array, out: string, opts: Options): Promise<Converted> {
+/** The plan for a file, by what the file begins with. */
+export async function planOf(bytes: Uint8Array): Promise<Plan> {
+  if (isAbf(bytes)) return planAbf(bytes).plan;
+  return datSeries(await planDat(bytes));
+}
+
+export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Promise<Converted> {
   await h5wasm.ready;
-  const plan = await planDat(bytes);
-  const segments = plan.traces.map((t) => t.segment);
+  const plan = await planOf(bytes);
+  const startFromFile = plan.start !== null;
+  const start = plan.start ?? opts.start ?? (opts.placeholderStart ? "1900-01-01T00:00:00.000" : null);
+  if (start === null) throw new Error(`${opts.name} does not say when it was recorded, and NWB requires a start time. Give it with --start YYYY-MM-DDTHH:MM:SS.`);
+  const segments = plan.series.map((s) => s.segment);
   const ranges = residualRanges(bytes.byteLength, segments);
   const map: ByteMap = {
-    tool: TOOL, toolVersion: VERSION, format: "patchmaster-bundle",
+    tool: TOOL, toolVersion: VERSION, format: plan.format,
     original: { name: opts.name, size: bytes.byteLength, sha256: sha256(bytes) },
     residual: ranges, segments,
   };
   const f = new h5wasm.File(out, "w");
   try {
-    writeFile(f, plan, bytes, map, opts);
+    writeFile(f, plan, bytes, map, opts, start, startFromFile);
   } finally {
     f.close();
   }
@@ -99,23 +109,25 @@ export async function datToNwb(bytes: Uint8Array, out: string, opts: Options): P
   if (rebuiltSha256 !== map.original.sha256 || back.bytes.byteLength !== bytes.byteLength) {
     throw new Error(`${opts.name}: the file rebuilt from ${out} is not the original (SHA-256 ${rebuiltSha256}, want ${map.original.sha256}). The NWB file is not a lossless copy; do not use it.`);
   }
-  const { statSync } = await import("node:fs");
   return {
-    map, series: plan.traces.length, samples: plan.traces.reduce((n, t) => n + t.trace.dataPoints, 0),
+    map, format: plan.format, series: plan.series.length, samples: segments.reduce((n, s) => n + s.count, 0),
+    sampleBytes: segments.reduce((n, s) => n + s.count * s.bytesPerSample, 0),
     residualBytes: ranges.reduce((n, [, length]) => n + length, 0), nwbBytes: statSync(out).size, rebuiltSha256,
+    start: start + (opts.utcOffset ?? ""), startFromFile,
   };
 }
+/** The name the first version gave it. */
+export const datToNwb = toNwb;
 
-function writeFile(f: InstanceType<typeof h5wasm.File>, plan: DatPlan, bytes: Uint8Array, map: ByteMap, opts: Options) {
-  const { heka } = plan;
-  const when = plan.start + (opts.utcOffset ?? "");
+function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8Array, map: ByteMap, opts: Options, start: string, startFromFile: boolean) {
+  const when = start + (opts.utcOffset ?? "");
   f.create_attribute("namespace", "core");
   f.create_attribute("neurodata_type", "NWBFile");
   f.create_attribute("nwb_version", NWB_VERSION);
   f.create_attribute("object_id", randomUUID());
   f.create_dataset({ name: "file_create_date", data: [new Date().toISOString().replace("Z", "+00:00")], shape: [1] });
   text(f, "identifier", `${TOOL}:${map.original.sha256}`);
-  text(f, "session_description", `${opts.name}: PatchMaster ${heka.version} recording, ${heka.groups.length} group(s), ${plan.traces.length} trace(s). Converted by ${TOOL} ${VERSION}; the original file can be rebuilt from this one byte for byte.`);
+  text(f, "session_description", `${opts.name}: ${plan.summary} Converted by ${TOOL} ${VERSION}; the original file can be rebuilt from this one byte for byte.`);
   text(f, "session_start_time", when);
   text(f, "timestamps_reference_time", when);
   for (const g of ["acquisition", "analysis", "processing", "stimulus", "stimulus/presentation", "stimulus/templates", "general", "general/devices", "general/intracellular_ephys", "scratch"]) f.create_group(g);
@@ -123,65 +135,61 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: DatPlan, bytes: Ui
   text(general, "source_script", `${TOOL} ${VERSION}`).create_attribute("file_name", `${TOOL} convert ${opts.name}`);
   text(general, "notes", [
     `Converted from ${opts.name} (${map.original.size} bytes, SHA-256 ${map.original.sha256}).`,
-    `Samples are stored as the file held them; data * conversion gives SI units. Nothing was filtered, resampled or rescaled.`,
-    `Times are the acquisition computer's clock${opts.utcOffset ? `, taken as UTC${opts.utcOffset} on the word of whoever converted the file` : "; the file records no time zone and none was given"}.`,
+    `Samples are stored as the file held them; data * conversion + offset gives SI units. Nothing was filtered, resampled or rescaled.`,
+    startFromFile
+      ? `Times are the acquisition computer's clock${opts.utcOffset ? `, taken as UTC${opts.utcOffset} on the word of whoever converted the file` : "; the file records no time zone and none was given"}.`
+      : opts.start
+        ? `The file does not say when it was recorded. The start time, ${when}, is the word of whoever converted the file.`
+        : `The file does not say when it was recorded, and no start time was given: the start time in this file is a placeholder and means nothing.`,
     `To rebuild the original: ${TOOL} restore THIS.nwb`,
   ].join("\n"));
 
   const device = (f.get("general/devices") as Group).create_group("amplifier");
   typed(device, "Device");
-  device.create_attribute("description", `Patch-clamp amplifier(s) as driven by PatchMaster ${heka.version}. The amplifier state PatchMaster stored (.amp tree) is carried verbatim in /scratch/${RESIDUAL}; it is not decoded yet.`);
+  device.create_attribute("description", plan.deviceDescription);
   const ephys = f.get("general/intracellular_ephys") as Group;
-  for (const n of [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b)) {
-    const e = ephys.create_group(`electrode_${n}`);
+  for (const el of plan.electrodes) {
+    const e = ephys.create_group(el.name);
     typed(e, "IntracellularElectrode");
-    text(e, "description", `PatchMaster amplifier ${n}`);
+    text(e, "description", el.description);
     e.create_soft_link("/general/devices/amplifier", "device");
   }
 
   const acquisition = f.get("acquisition") as Group;
-  for (const t of plan.traces) {
-    const { trace, series, sweep, group } = t;
-    const kind = kindOf(t);
-    const dtype = DTYPE[trace.dataFormat];
-    const g = acquisition.create_group(t.name);
-    typed(g, kind.type);
-    g.create_attribute("description", `PatchMaster group ${group.index} "${group.label}", series ${series.index} "${series.label}", sweep ${sweep.index}, trace ${trace.index} "${trace.label}"`);
-    // what the trace record says about itself, as stored: not applied to the samples
-    g.create_attribute("comments", JSON.stringify({
-      recordingMode: trace.recordingMode, amplIndex: trace.amplIndex, adcChannel: trace.adcChannel, dataFormat: trace.dataFormat,
-      dataScaler: trace.dataScaler, zeroData: trace.zeroData, xStart_s: trace.xStart, bandwidth_Hz: trace.bandwidth,
-      cSlow_F: trace.cSlow, rsValue_ohm: trace.rsValue, holding: trace.holding,
-      sweepTime_stamp: sweep.time, sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
-    }));
-    if (kind.type !== "TimeSeries") {
-      g.create_attribute("stimulus_description", series.label);
-      g.create_attribute("sweep_number", t.sweepNumber, [], "<I");
-      g.create_soft_link(`/general/intracellular_ephys/electrode_${trace.amplIndex}`, "electrode");
+  for (const s of plan.series) {
+    const g = acquisition.create_group(s.name);
+    typed(g, s.type);
+    g.create_attribute("description", s.description);
+    g.create_attribute("comments", JSON.stringify(s.comments));
+    if (s.type !== "TimeSeries") {
+      g.create_attribute("stimulus_description", s.stimulusDescription ?? "");
+      g.create_attribute("sweep_number", s.sweepNumber ?? 0, [], "<I");
+      g.create_soft_link(`/general/intracellular_ephys/${s.electrode}`, "electrode");
     }
-    const raw = gather(bytes, rangesOf(t.segment));
-    const n = trace.dataPoints;
+    const raw = gatherSegment(bytes, s.segment);
+    const n = s.segment.count;
     const data = g.create_dataset({
-      name: "data", data: asTyped(swapped(raw, t.segment.bytesPerSample, t.segment.littleEndian), dtype), shape: [n], dtype,
+      name: "data", data: asTyped(swapped(raw, s.segment.bytesPerSample, s.segment.littleEndian), s.dtype), shape: [n], dtype: s.dtype,
       ...(opts.gzip && n > 0 ? { chunks: [Math.min(n, 1 << 18)], compression: opts.gzip } : {}),
     });
-    data.create_attribute("conversion", trace.dataScaler, [], "<d");
-    data.create_attribute("offset", 0, [], "<d");
+    data.create_attribute("conversion", s.conversion, [], "<d");
+    data.create_attribute("offset", s.offset, [], "<d");
     data.create_attribute("resolution", -1, [], "<d");
-    data.create_attribute("unit", kind.unit);
-    const start = g.create_dataset({ name: "starting_time", data: f64(sweep.time - plan.startStamp + trace.xStart), shape: [], dtype: "<d" });
-    start.create_attribute("rate", 1 / trace.xInterval, [], "<d");
-    start.create_attribute("unit", "seconds");
+    data.create_attribute("unit", s.unit);
+    const st = g.create_dataset({ name: "starting_time", data: f64(s.startingTime), shape: [], dtype: "<d" });
+    st.create_attribute("rate", s.rate, [], "<d");
+    st.create_attribute("unit", "seconds");
+    s.extra?.(g);
   }
 
   const scratch = f.get("scratch") as Group;
   const residual = gather(bytes, map.residual);
   const r = scratch.create_dataset({ name: RESIDUAL, data: residual, shape: [residual.byteLength], dtype: "<B", ...(opts.gzip && residual.byteLength > 0 ? { chunks: [Math.min(residual.byteLength, 1 << 18)], compression: opts.gzip } : {}) });
   typed(r, "ScratchData");
-  r.create_attribute("notes", `Every byte of ${opts.name} that is not a sample of a series under /acquisition, in file order: the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them. /scratch/${MAP} says where each run goes.`);
+  r.create_attribute("notes", `Every byte of ${opts.name} that is not a sample of a series under /acquisition, in file order: ${plan.residualNote}. /scratch/${MAP} says where each run goes.`);
   const m = text(scratch, MAP, JSON.stringify(map));
   typed(m, "ScratchData");
-  m.create_attribute("notes", `JSON. How ${opts.name} is rebuilt byte for byte from this file: the original's size and SHA-256, the [offset, length] of each run of /scratch/${RESIDUAL}, and for each series' data its offset, sample size, count and byte order in the original.`);
+  m.create_attribute("notes", `JSON. How ${opts.name} is rebuilt byte for byte from this file: the original's size and SHA-256, the [offset, length] of each run of /scratch/${RESIDUAL}, and for each series' data its offset, sample size, count and byte order in the original (and, for samples that take turns with other channels', the bytes of each turn and the bytes from one turn to the next).`);
 }
 
 /** The original file, rebuilt from an NWB file this tool wrote. */

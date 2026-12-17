@@ -38,15 +38,45 @@ export function rangesOf(s: Segment): [number, number][] {
 }
 
 /**
+ * The stretches of the file the segments occupy. Interleaved segments that together fill a stretch with no gaps (the
+ * channels of a multiplexed sweep) are given as that one stretch, so a sweep of a million samples is one entry and
+ * not a million.
+ */
+function taken(segments: readonly Segment[]): { start: number; length: number; path: string }[] {
+  const out: { start: number; length: number; path: string }[] = [];
+  const expand = (s: Segment) => { for (const [start, length] of rangesOf(s)) out.push({ start, length, path: s.path }); };
+  const tiles = new Map<string, Segment[]>();
+  for (const s of segments) {
+    const total = s.count * s.bytesPerSample;
+    if (s.blockBytes && s.blockSkip && total > 0 && total % s.blockBytes === 0 && s.blockSkip % s.blockBytes === 0 && s.blockBytes % s.bytesPerSample === 0) {
+      const key = `${s.blockBytes}/${s.blockSkip}/${total}`;
+      tiles.set(key, [...(tiles.get(key) ?? []), s]);
+    } else expand(s);
+  }
+  for (const group of tiles.values()) {
+    group.sort((x, y) => x.offset - y.offset);
+    const first = group[0];
+    const k = first.blockSkip! / first.blockBytes!;
+    for (let i = 0; i < group.length; ) {
+      let whole = i + k <= group.length;
+      for (let j = 1; whole && j < k; j++) whole = group[i + j].offset === group[i].offset + j * first.blockBytes!;
+      if (whole) {
+        out.push({ start: group[i].offset, length: first.count * first.bytesPerSample * k, path: group[i].path });
+        i += k;
+      } else expand(group[i++]);
+    }
+  }
+  return out.sort((x, y) => x.start - y.start);
+}
+
+/**
  * The ranges of a file of `size` bytes that no segment covers, in file order. Refuses segments that overlap one
  * another or run past the end: such a file cannot be mapped one byte to one place.
  */
 export function residualRanges(size: number, segments: readonly Segment[]): [number, number][] {
-  const taken = segments.flatMap((s) => rangesOf(s).map(([start, length]) => ({ start, length, path: s.path })));
-  taken.sort((a, b) => a.start - b.start);
   const out: [number, number][] = [];
   let pos = 0;
-  for (const t of taken) {
+  for (const t of taken(segments)) {
     if (t.start < pos) throw new Error(`${t.path}: its samples at byte ${t.start} overlap another series' samples`);
     if (t.start + t.length > size) throw new Error(`${t.path}: its samples run past the end of the file (${t.start}+${t.length} of ${size})`);
     if (t.start > pos) out.push([pos, t.start - pos]);
@@ -54,6 +84,34 @@ export function residualRanges(size: number, segments: readonly Segment[]): [num
   }
   if (pos < size) out.push([pos, size - pos]);
   return out;
+}
+
+/** A segment's samples out of the file, in order. */
+export function gatherSegment(file: Uint8Array, s: Segment): Uint8Array {
+  if (!s.blockBytes) return gather(file, rangesOf(s));
+  if (!s.blockSkip || s.blockSkip < s.blockBytes) throw new Error(`${s.path}: interleave of ${s.blockBytes} bytes every ${s.blockSkip} cannot be mapped`);
+  const total = s.count * s.bytesPerSample;
+  const out = new Uint8Array(total);
+  for (let done = 0, pos = s.offset; done < total; pos += s.blockSkip!) {
+    const take = Math.min(s.blockBytes, total - done);
+    for (let i = 0; i < take; i++) out[done + i] = file[pos + i];
+    done += take;
+  }
+  return out;
+}
+
+/** A segment's samples back into the file. */
+export function scatterSegment(into: Uint8Array, s: Segment, bytes: Uint8Array): void {
+  const total = s.count * s.bytesPerSample;
+  if (bytes.byteLength !== total) throw new Error(`${s.path}: ${bytes.byteLength} bytes given for ${total}`);
+  if (!s.blockBytes) return scatter(into, rangesOf(s), bytes);
+  if (!s.blockSkip || s.blockSkip < s.blockBytes) throw new Error(`${s.path}: interleave of ${s.blockBytes} bytes every ${s.blockSkip} cannot be mapped`);
+  for (let done = 0, pos = s.offset; done < total; pos += s.blockSkip!) {
+    const take = Math.min(s.blockBytes, total - done);
+    if (pos + take > into.byteLength) throw new Error(`${s.path}: its samples run past the end of the file`);
+    for (let i = 0; i < take; i++) into[pos + i] = bytes[done + i];
+    done += take;
+  }
 }
 
 export function gather(file: Uint8Array, ranges: readonly [number, number][]): Uint8Array {
@@ -91,6 +149,6 @@ export const HOST_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0]
 export function rebuild(size: number, residual: Uint8Array, segments: readonly Segment[], samplesOf: (s: Segment) => Uint8Array): Uint8Array {
   const out = new Uint8Array(size);
   scatter(out, residualRanges(size, segments), residual);
-  for (const s of segments) scatter(out, rangesOf(s), samplesOf(s));
+  for (const s of segments) scatterSegment(out, s, samplesOf(s));
   return out;
 }

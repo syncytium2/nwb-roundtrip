@@ -1,0 +1,47 @@
+// What a format's reader hands the NWB writer: the series to write, each with the place of its samples in the
+// original file, and the words that describe the file. The writer knows nothing about PatchMaster or Axon.
+
+import type { Segment } from "./byteMap.ts";
+
+export type Dtype = "<h" | "<i" | "<f" | "<d";
+
+export interface SeriesPlan {
+  /** The group's name under /acquisition. */
+  name: string;
+  type: "TimeSeries" | "PatchClampSeries" | "CurrentClampSeries" | "VoltageClampSeries";
+  /** NWB's word for the unit ("volts", "amperes"), or the file's own unit where it is neither. */
+  unit: string;
+  description: string;
+  /** What the file says about the series, as stored and not applied to the samples. Written as JSON. */
+  comments: Record<string, unknown>;
+  /** PatchClampSeries only. */
+  stimulusDescription?: string;
+  sweepNumber?: number;
+  /** PatchClampSeries only: the name of one of the plan's electrodes. */
+  electrode?: string;
+  dtype: Dtype;
+  /** data * conversion + offset is in `unit`. */
+  conversion: number;
+  offset: number;
+  /** Seconds from the plan's start. */
+  startingTime: number;
+  /** Samples per second. */
+  rate: number;
+  segment: Segment;
+  /** More fields for the series' group, written after the rest (the amplifier's settings). */
+  extra?: (group: unknown) => void;
+}
+
+export interface Plan {
+  /** The byte map's name for the kind of file. */
+  format: "patchmaster-bundle" | "abf1" | "abf2";
+  /** One sentence for the session description: what the file is. */
+  summary: string;
+  /** When the recording began on the acquisition computer's clock, "YYYY-MM-DDTHH:MM:SS.sss", or null when the file does not say. */
+  start: string | null;
+  deviceDescription: string;
+  electrodes: { name: string; description: string }[];
+  series: SeriesPlan[];
+  /** What the residual holds, for the note on it. */
+  residualNote: string;
+}

@@ -4,7 +4,7 @@ For an AI agent working in this repository. Humans want `README.md`.
 
 ## What this is
 
-A converter from patch-clamp recordings (PatchMaster `.dat`, later Axon `.abf`) to NWB whose one promise is the round
+A converter from patch-clamp recordings (PatchMaster `.dat`, Axon `.abf`) to NWB whose one promise is the round
 trip: NWB converted back gives the original file byte for byte, with no byte exempt (Tony DeFazio, 2026-12-17:
 "Lossless means convert to nwb convert back to a new file that is byte identical to the original"; "no exceptions"
 and "every file of a PatchMaster recording reproduced" confirmed the same day). It is a tool for the community,
@@ -25,9 +25,18 @@ separate from cerebro and callable from it, with a Python wrapper to come.
 - **`src/` uses only erasable TypeScript** and imports with `.ts` extensions: plain `node` runs it.
 - The Python environment for NWB on Tony's computers is `~/.venvs/nwb`; do not make another.
 
+## To do, in order
+
+- PatchMaster recordings left as separate files by a crash: bring in cerebro's repair tool (`scripts/heka-recover.ts`,
+  `docs/heka-recover.md`, ADR 44e8 there) so they can be repaired and converted (Tony, 2026-12-17: after ABF).
+- ABF: the epoch table and stimulus as NWB stimulus series; tags; a real file from the lab.
+
 ## Commands
 
 - `npm test`, `npx tsc --noEmit`.
-- `node src/cli.ts verify FILE.dat...`: round trip each file, keep nothing.
+- `node src/cli.ts verify FILE...`: round trip each file (`.dat`, `.abf`), keep nothing. `describe FILE...`: what convert would write.
+- `PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/abf_check.py FILE.abf...`: ABF files converted, rebuilt with h5py and
+  compared sample for sample with pyABF. The sample files are the pyABF project's (`data/abfs/`, 83 files; on the Mac Mini
+  a sparse clone is at `~/data/abf-samples/pyABF`). Run it after any change to `src/abf.ts` or `src/abfPlan.ts`.
 - `~/.venvs/nwb/bin/python tools/restore_check.py FILE.nwb [ORIGINAL]`: the independent check.
 - `~/.venvs/nwb/bin/pynwb-validate FILE.nwb`, `~/.venvs/nwb/bin/nwbinspector FILE.nwb`.

@@ -10,28 +10,37 @@ import hashlib, json, sys
 import h5py
 import numpy as np
 
-VERSION = "0.0.1"
+VERSION = "0.0.2"
 
 
-def ranges_of(s):
+def put(out, s, raw):
+    """Write a segment's sample bytes (raw, file order) into out (a numpy uint8 array) where the map says."""
     total = s["count"] * s["bytesPerSample"]
-    if not s.get("blockBytes"):
-        return [(s["offset"], total)] if total else []
-    out, done, pos = [], 0, s["offset"]
-    while done < total:
-        take = min(s["blockBytes"], total - done)
-        out.append((pos, take))
-        done += take
-        pos += s["blockSkip"]
-    return out
+    assert len(raw) == total, f"{s['path']}: sample bytes do not match the map"
+    if not total:
+        return
+    raw = np.frombuffer(raw, dtype=np.uint8)
+    block, skip = s.get("blockBytes"), s.get("blockSkip")
+    if not block:
+        out[s["offset"]:s["offset"] + total] = raw
+        return
+    assert skip and skip >= block, f"{s['path']}: interleave {block}/{skip}"
+    blocks = -(-total // block)
+    assert s["offset"] + (blocks - 1) * skip + (total - (blocks - 1) * block) <= len(out), f"{s['path']}: past the end"
+    whole = total // block
+    for b in range(block):  # byte b of every whole block, in one strided assignment
+        out[s["offset"] + b:s["offset"] + b + (whole - 1) * skip + 1:skip] = raw[b:whole * block:block]
+    if total % block:
+        at = s["offset"] + whole * skip
+        out[at:at + total % block] = raw[whole * block:]
 
 
 def rebuild(path):
     with h5py.File(path, "r") as f:
         m = f["scratch/nwb_roundtrip_map"][()]
         m = json.loads(m.decode() if isinstance(m, bytes) else m)
-        out = bytearray(m["original"]["size"])
-        residual = f["scratch/nwb_roundtrip_residual"][()].tobytes()
+        out = np.zeros(m["original"]["size"], dtype=np.uint8)
+        residual = np.frombuffer(f["scratch/nwb_roundtrip_residual"][()].tobytes(), dtype=np.uint8)
         at = 0
         for start, length in m["residual"]:
             out[start:start + length] = residual[at:at + length]
@@ -40,13 +49,8 @@ def rebuild(path):
         for s in m["segments"]:
             d = f[s["path"]]
             order = "<" if s["littleEndian"] else ">"
-            raw = d[()].astype(d.dtype.newbyteorder(order), copy=False).tobytes()
-            at = 0
-            for start, length in ranges_of(s):
-                out[start:start + length] = raw[at:at + length]
-                at += length
-            assert at == len(raw), f"{s['path']}: sample bytes do not match the map"
-    return m, bytes(out)
+            put(out, s, d[()].astype(d.dtype.newbyteorder(order), copy=False).tobytes())
+    return m, out.tobytes()
 
 
 def main():
@@ -81,7 +85,7 @@ def main():
                 print(f"    {name}: {type(s).__name__}, {s.data.shape[0]} samples of {s.data.dtype}, unit {s.unit}, conversion {s.conversion!r}, rate {s.rate!r} Hz, starts {s.starting_time!r} s")
             # the standard layer against the original's bytes: data * conversion from pynwb, and the raw samples
             first = nwb.acquisition[list(nwb.acquisition)[0]]
-            print(f"    first series in SI units: min {float(np.min(first.data[:]) * first.conversion):.6g}, max {float(np.max(first.data[:]) * first.conversion):.6g} {first.unit}")
+            print(f"    first series in SI units: min {float(np.min(first.data[:]) * first.conversion + first.offset):.6g}, max {float(np.max(first.data[:]) * first.conversion + first.offset):.6g} {first.unit}")
     for w in caught:
         print(f"  pynwb warning: {w.category.__name__}: {str(w.message)[:200]}")
     print("  all comparisons hold" if ok else "  FAILED")

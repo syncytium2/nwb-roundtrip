@@ -82,7 +82,7 @@ export interface Options {
 /** The plan for a file, by what the file begins with. */
 export async function planOf(bytes: Uint8Array): Promise<Plan> {
   if (isAbf(bytes)) return planAbf(bytes).plan;
-  return datSeries(await planDat(bytes));
+  return datSeries(await planDat(bytes), bytes);
 }
 
 export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Promise<Converted> {

@@ -1,0 +1,144 @@
+// The amplifier state of a PatchMaster bundle, written where an NWB reader looks for it.
+//
+// Two places, for each series under /acquisition:
+//   1. The NWB fields that mean the same thing as a value the file stores (standardFields below says which and why).
+//   2. The "amplifier" entry of the series' comments (JSON): every decoded value under HEKA's own name with its unit,
+//      the liquid junction potential, the pipette offset and the holding among them. NWB has no field for those.
+// Nothing here touches the samples, the residual or the byte map: these are additions for a reader, and the amplifier
+// state's bytes stay in /scratch/nwb_roundtrip_residual with the rest of PatchMaster's trees.
+//
+// Rules kept (AGENTS.md, "Nothing is guessed"):
+//   - A field is written only from a state the file marks valid (hekaAmp.ts, stateIsValid) for this trace's amplifier
+//     and in the clamp mode the NWB type says. No state, no field.
+//   - A dial value is not written as a compensation in use. Series-resistance compensation that is switched off
+//     (sRsOn 0) is written as 0 percent, with the dial's value left in the comments. The whole-cell capacitance is the
+//     trace record's C-slow, which is 0 when that compensation is off even though the state keeps the dial's value;
+//     the series resistance that goes with it is written only when that C-slow is not 0.
+//   - A value whose meaning in NWB's terms is not settled by HEKA's notes is left in the comments under HEKA's name.
+
+import type h5wasm from "h5wasm/node";
+import type { DatTrace } from "./dat.ts";
+import type { HekaFile } from "./heka.ts";
+import { parseAmpTree, parseTraceAmplifier, stateFor, type AmplifierState, type AmpTree, type FoundState, type TraceAmplifier } from "./hekaAmp.ts";
+
+type Group = InstanceType<typeof h5wasm.Group>;
+
+export interface NwbField {
+  /** The dataset's name in the series group. */
+  name: string;
+  value: number;
+  /** The fixed `unit` attribute NWB gives the dataset; none for gain and bias_current, whose unit is in their definition. */
+  unit?: string;
+  /** Which stored value it is, for the comments. */
+  from: string;
+}
+
+/**
+ * The standard NWB fields for one series, from its amplifier state and its trace record.
+ *
+ * VoltageClampSeries, state in VCMode:
+ *   gain                               sCurrentGain, V/A.
+ *   whole_cell_capacitance_comp        TrCSlow, farads: PatchMaster's C-slow is the whole-cell capacitance compensation.
+ *   whole_cell_series_resistance_comp  1 / TrGSeries, ohms (the R-series of that compensation), only when TrCSlow is not 0.
+ *   resistance_comp_correction         100 x sRsFraction, percent, when sRsOn is set and the fraction is from 0 to 1;
+ *                                      0 when sRsOn is 0.
+ * CurrentClampSeries, state in CCMode:
+ *   bias_current                       sCCIHold, amperes.
+ *
+ * Not written, because the file holds no value known to mean that:
+ *   capacitance_fast           the state holds two C-fast amplitudes (sCFastAmp1, sCFastAmp2) and a time constant; HEKA's
+ *                              notes do not say how they make the one C-fast value. All three are in the comments.
+ *   capacitance_slow           in the amplifiers NWB's names come from this is a second pipette-capacitance component,
+ *                              not PatchMaster's C-slow (which is whole_cell_capacitance_comp).
+ *   resistance_comp_bandwidth  the state holds a time constant (sRsTau) and a speed code (sRsSlow), not a bandwidth.
+ *   resistance_comp_prediction no such value in the state.
+ *   bridge_balance, capacitance_compensation, and gain in current clamp (V/V): the state has no field of that name;
+ *                              what an EPC amplifier uses for them (sRsValue, sRsFraction, sRsOn, sCCCFastOn, sCCGain,
+ *                              sVmonFactor ...) is in the comments, as stored.
+ */
+export function standardFields(type: string, found: FoundState | null, trace: TraceAmplifier): NwbField[] {
+  if (!found) return [];
+  const s = found.state;
+  const out: NwbField[] = [];
+  const ok = (x: number | null): x is number => x !== null && Number.isFinite(x);
+  if (type === "VoltageClampSeries" && s.mode === "VCMode") {
+    if (ok(s.currentGain_V_per_A) && s.currentGain_V_per_A > 0) out.push({ name: "gain", value: s.currentGain_V_per_A, from: "sCurrentGain, V/A" });
+    if (ok(trace.cSlow_F) && trace.cSlow_F >= 0) {
+      out.push({ name: "whole_cell_capacitance_comp", value: trace.cSlow_F, unit: "farads", from: trace.cSlow_F === 0 ? "TrCSlow, which is 0: no whole-cell compensation" : "TrCSlow" });
+      if (trace.cSlow_F > 0 && ok(trace.gSeries_S) && trace.gSeries_S > 0) {
+        out.push({ name: "whole_cell_series_resistance_comp", value: 1 / trace.gSeries_S, unit: "ohms", from: "1 / TrGSeries" });
+      }
+    }
+    if (!s.rsOn) out.push({ name: "resistance_comp_correction", value: 0, unit: "percent", from: "sRsOn is 0: series-resistance compensation off" });
+    else if (ok(s.rsFraction) && s.rsFraction >= 0 && s.rsFraction <= 1) {
+      out.push({ name: "resistance_comp_correction", value: 100 * s.rsFraction, unit: "percent", from: "100 x sRsFraction, sRsOn set" });
+    }
+  }
+  if (type === "CurrentClampSeries" && s.mode === "CCMode") {
+    if (ok(s.ccIHold_A)) out.push({ name: "bias_current", value: s.ccIHold_A, from: "sCCIHold, amperes" });
+  }
+  return out;
+}
+
+// JSON has no NaN or Infinity: say them in words instead of losing them to null. A null (a field the record is too short
+// to hold, a code HEKA's notes do not name) is left out.
+const plain = (o: object): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null).map(([k, v]) => [k, typeof v === "number" && !Number.isFinite(v) ? String(v) : v]));
+
+/** The "amplifier" entry of a series' comments. */
+export function readable(found: FoundState | null, trace: TraceAmplifier, fields: NwbField[], amplifierName: string | null): Record<string, unknown> {
+  const traceRecord = plain(trace);
+  if (!found) return { state: "none stored for this trace", traceRecord };
+  const { noUnit, codes, rsOn, stimFilterOn, ...rest } = found.state as AmplifierState;
+  return {
+    state: found.source,
+    ...(amplifierName ? { amplifierName } : {}),
+    ...plain(rest),
+    seriesResistanceCompensation: rsOn ? "on" : "off (sRsOn is 0); rsFraction and rsValue_ohm are the dial's",
+    stimulusFilter: stimFilterOn ? "on" : "off (sStimFilterOn is 0)",
+    asStoredNoUnitGiven: plain(noUnit),
+    codesNotInterpreted: codes,
+    traceRecord,
+    nwbFields: Object.fromEntries(fields.map((f) => [f.name, f.from])),
+  };
+}
+
+export interface Amplifiers {
+  /** For the Device: what the amplifier is, and where its state went. */
+  deviceDescription: string;
+  /** The "amplifier" entry of the trace's comments. */
+  comments(type: string, t: DatTrace): Record<string, unknown>;
+  /** Write the trace's standard fields into its series group. */
+  write(g: Group, type: string, t: DatTrace): void;
+}
+
+/** Everything the bundle says of its amplifiers. `bytes` is the whole file. */
+export function readAmplifiers(bytes: Uint8Array, heka: HekaFile): Amplifiers {
+  const item = heka.items.find((it) => it.extension.toLowerCase() === ".amp");
+  const ampTree: AmpTree | null = item ? parseAmpTree(bytes.subarray(item.start, item.start + item.length)) : null;
+  const name = ampTree?.amplifierName || null;
+  const of = (type: string, t: DatTrace) => {
+    const found = stateFor(t.series.record, heka.littleEndian, t.trace.amplIndex, ampTree);
+    const trace = parseTraceAmplifier(t.trace.record, heka.littleEndian);
+    return { found, trace, fields: standardFields(type, found, trace) };
+  };
+  return {
+    deviceDescription: [
+      `Patch-clamp amplifier(s) as driven by PatchMaster ${heka.version}.${name ? ` PatchMaster names the amplifier "${name}".` : ""}`,
+      `Where PatchMaster stored an amplifier state for a series, it is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
+      `In NWB's own fields: gain (sCurrentGain, V/A, voltage clamp), whole_cell_capacitance_comp (the trace's C-slow; 0 means none applied), whole_cell_series_resistance_comp (1/G-series, only when C-slow is not 0), resistance_comp_correction (100 x sRsFraction; 0 when the compensation is off), bias_current (sCCIHold, current clamp).`,
+      `Not written, because the file holds no value known to mean that: capacitance_fast (the state holds two C-fast amplitudes and a time constant, in the comments), capacitance_slow, resistance_comp_bandwidth, resistance_comp_prediction, bridge_balance, capacitance_compensation, gain in current clamp.`,
+      `Layouts: HEKA's AmplTreeFile_v9.txt and PulsedFile_v9.txt (PatchMaster v2.74). The state's bytes are also in /scratch/nwb_roundtrip_residual, verbatim, with the rest of PatchMaster's trees.`,
+    ].join(" "),
+    comments(type, t) {
+      const { found, trace, fields } = of(type, t);
+      return readable(found, trace, fields, name);
+    },
+    write(g, type, t) {
+      for (const f of of(type, t).fields) {
+        const d = g.create_dataset({ name: f.name, data: new Float64Array([f.value]), shape: [], dtype: "<d" });
+        if (f.unit) d.create_attribute("unit", f.unit);
+      }
+    },
+  };
+}

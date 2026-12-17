@@ -61,6 +61,8 @@ export interface HekaTrace {
   /** Bytes from the start of one block to the start of the next. */
   interleaveSkip: number;
   recordingMode: RecordingMode | null;
+  /** The trace record's bytes, as long as the file says (a view, not a copy): hekaAmp.ts reads more of it. */
+  record: Uint8Array;
   /** 0 = not an amplifier channel; 1..n = amplifier number. */
   amplIndex: number;
   adcChannel: number;
@@ -91,6 +93,8 @@ export interface HekaSeries {
   comment: string;
   time: number;
   seriesCount: number;
+  /** The series record's bytes (a view, not a copy): it embeds an amplifier state, read by hekaAmp.ts. */
+  record: Uint8Array;
   sweeps: HekaSweep[];
 }
 
@@ -212,6 +216,7 @@ function toTrace(node: TreeNode, le: boolean, index: number): HekaTrace {
     cSlow: r.f64(Tr.CSlow) ?? NaN,
     rsValue: r.f64(Tr.RsValue) ?? NaN,
     holding: r.f64(Tr.TrHolding),
+    record: node.bytes,
   };
 }
 
@@ -237,6 +242,7 @@ function toSeries(node: TreeNode, le: boolean, index: number): HekaSeries {
     comment: r.str(Se.Comment, 80),
     time: r.f64(Se.Time) ?? NaN,
     seriesCount: r.i32(Se.SeriesCount) ?? 0,
+    record: node.bytes,
     sweeps: node.children.map((c, i) => toSweep(c, le, i + 1)),
   };
 }

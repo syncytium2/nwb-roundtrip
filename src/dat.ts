@@ -4,6 +4,7 @@
 import { bufferSource } from "./bytes.ts";
 import type { Segment } from "./byteMap.ts";
 import type { Dtype, Plan, SeriesPlan } from "./plan.ts";
+import { readAmplifiers } from "./datAmp.ts";
 import { acquisitionClock, openHeka, type HekaFile, type HekaGroup, type HekaSeries, type HekaSweep, type HekaTrace } from "./heka.ts";
 
 const BYTES = { int16: 2, int32: 4, real32: 4, real64: 8 } as const;
@@ -68,14 +69,15 @@ function kindOf(t: DatTrace): { type: SeriesPlan["type"]; unit: string } {
 }
 
 /** The bundle as the NWB writer takes it. */
-export function datSeries(plan: DatPlan): Plan {
+export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
   const { heka } = plan;
+  const amps = readAmplifiers(bytes, heka);
   const amplifiers = [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b);
   return {
     format: "patchmaster-bundle",
     summary: `PatchMaster ${heka.version} recording, ${heka.groups.length} group(s), ${plan.traces.length} trace(s).`,
     start: plan.start,
-    deviceDescription: `Patch-clamp amplifier(s) as driven by PatchMaster ${heka.version}. The amplifier state PatchMaster stored (.amp tree) is carried verbatim; it is not decoded yet.`,
+    deviceDescription: amps.deviceDescription,
     electrodes: amplifiers.map((n) => ({ name: `electrode_${n}`, description: `PatchMaster amplifier ${n}` })),
     series: plan.traces.map((t) => {
       const { trace, series, sweep, group } = t;
@@ -89,10 +91,12 @@ export function datSeries(plan: DatPlan): Plan {
           dataScaler: trace.dataScaler, zeroData: trace.zeroData, xStart_s: trace.xStart, bandwidth_Hz: trace.bandwidth,
           cSlow_F: trace.cSlow, rsValue_ohm: trace.rsValue, holding: trace.holding,
           sweepTime_stamp: sweep.time, sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
+          amplifier: amps.comments(kind.type, t),
         },
         ...(kind.type === "TimeSeries" ? {} : { stimulusDescription: series.label, sweepNumber: t.sweepNumber, electrode: `electrode_${trace.amplIndex}` }),
         dtype: DTYPE[trace.dataFormat], conversion: trace.dataScaler, offset: 0,
         startingTime: sweep.time - plan.startStamp + trace.xStart, rate: 1 / trace.xInterval, segment: t.segment,
+        extra: (g) => amps.write(g as Parameters<typeof amps.write>[0], kind.type, t),
       };
     }),
     residualNote: "the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them",

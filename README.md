@@ -75,7 +75,8 @@ python tools/restore_check.py RECORDING.nwb RECORDING.dat
 | ABF 1 before version 1.6 (short header) | Round trip works (4 files). A gain telegraphed by the amplifier is not read for these: where the field sits in the short header is not confirmed. Each file's description says so |
 | ABF: tags, the epoch table, the stimulus file, telegraphed capacitance and filter as NWB fields | Not done. All are in the residual, verbatim. Per-channel telegraph values are in each series' `comments` |
 | Stimulus as NWB stimulus series | Not done. The stimulus tree is in the residual, verbatim, not decoded |
-| Amplifier state per sweep (bridge balance, compensation, junction potential ...) | Not decoded. The amplifier tree is in the residual, verbatim. A few per-trace values (C-slow, Rs, holding, bandwidth) are in each series' `comments` |
+| Amplifier state per series (PatchMaster) | Decoded from the `.amp` tree or the series record (HEKA's `AmplTreeFile_v9.txt` and `PulsedFile_v9.txt`). In NWB's own fields: `gain`, `whole_cell_capacitance_comp`, `whole_cell_series_resistance_comp`, `resistance_comp_correction`, `bias_current`. In each series' `comments` (JSON, under `amplifier`): the liquid junction potential, pipette offset, holding, filters, C-fast amplitudes and time constant, Rs compensation on or off, serial number, and every other stored field under HEKA's name. A compensation that is switched off is written as 0, not as its dial's value. Checked on one real two-amplifier voltage-clamp recording (EPC 10 USB, v2x90.3). The current-clamp fields, Rs compensation switched on, and a single-amplifier file are tested on made-up bytes only |
+| `capacitance_fast`, `capacitance_slow`, `resistance_comp_bandwidth`, `resistance_comp_prediction`, `bridge_balance`, `capacitance_compensation`, current-clamp `gain` (PatchMaster) | Not written: HEKA's notes define no stored value with that meaning (C-fast is stored as two amplitudes and a time constant). The related stored values are in `comments` |
 | Valid NWB | `pynwb-validate` (pynwb 4.2.0): no errors on the PatchMaster fixture's file and on three ABF files' (one ABF 1, two ABF 2) |
 | NWB Inspector 0.7.2 | One critical finding on the fixture's file: no `Subject`. One best-practice violation: no `cell_id`. The rest are suggestions (experimenter, institution ...). None of these is in a PatchMaster file. The same on one ABF 1 file's |
 | DANDI's own validator | Not run |
@@ -88,6 +89,8 @@ python tools/restore_check.py RECORDING.nwb RECORDING.dat
 `src/heka.ts`, `src/hekaTree.ts` and `src/bytes.ts` are copied from
 [cerebro](https://cerebro.tonydefazio.com) (commit `1e0b2f23`), the DeFazio lab's analysis tools, where they are
 tested against Igor Pro's reading of the lab's recordings. Same author and license.
+
+`src/hekaAmp.ts` is written for this tool from HEKA's file-format notes; cerebro does not read the amplifier state.
 
 `src/abf.ts` is written for this tool. Its field offsets are Axon's, taken from the pyABF project's reading of them
 (swharden/pyABF, commit `3ad9cd6f`, MIT), and pyABF is the independent reader the ABF conversion is checked against.

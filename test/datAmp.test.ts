@@ -148,7 +148,11 @@ describe("the NWB fields", () => {
     expect(f.whole_cell_series_resistance_comp).toMatchObject({ value: 1e7, unit: "ohms" });
     expect(f.resistance_comp_correction).toMatchObject({ value: 0, unit: "percent" });
     expect(f.resistance_comp_correction.from).toMatch(/off/);
-    for (const never of ["capacitance_fast", "capacitance_slow", "resistance_comp_bandwidth", "resistance_comp_prediction"]) expect(f[never]).toBeUndefined();
+    // C-Fast Total: the unfiltered amplitude (3 pF) plus the filtered one (2 pF)
+    expect(f.capacitance_fast.value).toBeCloseTo(5e-12, 24);
+    expect(f.capacitance_fast.unit).toBe("farads");
+    expect(f.capacitance_fast.from).toMatch(/sCFastAmp1 \+ sCFastAmp2/);
+    for (const never of ["capacitance_slow", "resistance_comp_bandwidth", "resistance_comp_prediction"]) expect(f[never]).toBeUndefined();
   });
 
   it("a dial is not written as a compensation in use", () => {
@@ -180,7 +184,7 @@ describe("the NWB fields", () => {
     const t = parseTraceAmplifier(new Uint8Array(180), true);
     expect(t.cSlow_F).toBeNull();
     expect(t.sealResistance_ohm).toBe(0);
-    expect(standardFields("VoltageClampSeries", found(), t).map((f) => f.name)).toEqual(["gain", "resistance_comp_correction"]);
+    expect(standardFields("VoltageClampSeries", found(), t).map((f) => f.name)).toEqual(["gain", "capacitance_fast", "resistance_comp_correction"]);
   });
 });
 

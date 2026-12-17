@@ -25,6 +25,12 @@ separate from cerebro and callable from it, with a Python wrapper to come.
 - **`src/` uses only erasable TypeScript** and imports with `.ts` extensions: plain `node` runs it.
 - The Python environment for NWB on Tony's computers is `~/.venvs/nwb`; do not make another.
 
+## Decisions
+
+Recorded in `docs/adr/` (index in `docs/adr/README.md`), with armory's ADR kit, vendored at `tools/adr/adr.py`. Write
+one with `python3 tools/adr/adr.py new "The decision as a sentence"`; run `python3 tools/adr/adr.py check` before a
+commit. An accepted record is not edited afterward, only amended. Cite one by a link or its filename.
+
 ## The extension
 
 `spec/ndx-roundtrip.*.yaml` (JSON, which is YAML) is the one definition: the converter stores it in every file, and

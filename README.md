@@ -123,6 +123,7 @@ python tools/restore_check.py RECORDING.nwb RECORDING.dat
 | The extension read by plain `pynwb` | On the real PatchMaster recording and one ABF 2 file: the series open as the extension's types and the added fields read back (junction potential, pipette offset, C-fast amplitudes and time constant, filter) |
 | NWB Inspector 0.7.2 | One critical finding on the fixture's file: no `Subject`. One best-practice violation: no `cell_id`. The rest are suggestions (experimenter, institution ...). None of these is in a PatchMaster file. The same on one ABF 1 file's |
 | DANDI's own validator | Not run |
+| DANDI's validator (`dandi validate`, dandi 0.82.0) | Run on the fixture's file and one ABF 2 file's (version 0.2.0), outside a Dandiset: two findings each, both about information a recording does not hold: no `Subject`, and no `cell_id` on the electrode. No way to give either to `convert` yet |
 | In a browser | Not done; the code runs under Node only so far |
 | Python wrapper | Not done |
 | Files larger than about 2 GB | Not tried; the file is read into memory whole |

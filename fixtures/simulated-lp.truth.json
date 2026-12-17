@@ -1,0 +1,112 @@
+{
+ "what": "Event times put into a simulated loose-patch recording. Nothing here was recorded.",
+ "tool": "simulated-lp, cerebro v372, 2026-12-17 (born 2026-09-18)",
+ "commit": "1e0b2f238b9e90f16d3bf53a8ab6fd8fbcb00726",
+ "seed": 20261213,
+ "rate_Hz": 20000,
+ "noiseSd_A": 4e-12,
+ "series": [
+  {
+   "series": 1,
+   "start": "2026-01-01 12:00:00",
+   "duration_s": 3,
+   "events": [],
+   "artifacts": [
+    {
+     "time_s": 1.01545,
+     "kind": "large glitch",
+     "size": 0.06577380749665844
+    },
+    {
+     "time_s": 1.2309,
+     "kind": "upward glitch",
+     "size": 0.008406484037826994
+    },
+    {
+     "time_s": 1.32445,
+     "kind": "slow bump",
+     "size": 0.7608329256814127
+    },
+    {
+     "time_s": 1.39775,
+     "kind": "step",
+     "size": 0.947492719137805
+    },
+    {
+     "time_s": 1.4604,
+     "kind": "two-sample glitch",
+     "size": 0.6502966585803296
+    },
+    {
+     "time_s": 1.53595,
+     "kind": "glitch after an upward point",
+     "size": 0.5563465834391986
+    },
+    {
+     "time_s": 1.6337,
+     "kind": "glitch",
+     "size": 0.7908618714617853
+    },
+    {
+     "time_s": 1.93765,
+     "kind": "glitch pair",
+     "size": 0.13913593028631804
+    }
+   ]
+  },
+  {
+   "series": 2,
+   "start": "2026-01-01 12:00:15",
+   "duration_s": 3,
+   "events": [
+    {
+     "time_s": 1.86925,
+     "amplitude_A": 6.381042633210438e-11,
+     "widening": 1.4984653682596045
+    }
+   ],
+   "artifacts": [
+    {
+     "time_s": 1.07555,
+     "kind": "large glitch",
+     "size": 0.6765259935876942
+    },
+    {
+     "time_s": 1.20525,
+     "kind": "ringing",
+     "size": 0.632840362672154
+    },
+    {
+     "time_s": 1.28855,
+     "kind": "outward first",
+     "size": 0.42417186704658527
+    },
+    {
+     "time_s": 1.37235,
+     "kind": "two-sample glitch",
+     "size": 0.49365630210081873
+    },
+    {
+     "time_s": 1.51015,
+     "kind": "glitch",
+     "size": 0.7641385094095666
+    },
+    {
+     "time_s": 1.6408,
+     "kind": "glitch after an upward point",
+     "size": 0.9859334994041983
+    },
+    {
+     "time_s": 1.78135,
+     "kind": "upward glitch",
+     "size": 0.4479118517823107
+    },
+    {
+     "time_s": 1.99215,
+     "kind": "glitch pair",
+     "size": 0.756022905817266
+    }
+   ]
+  }
+ ]
+}

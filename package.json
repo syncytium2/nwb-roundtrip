@@ -1,0 +1,17 @@
+{
+  "name": "nwb-roundtrip",
+  "version": "0.0.1",
+  "description": "Lossless conversion of PatchMaster .dat and Axon .abf recordings to NWB: converted back, the file is byte for byte the original.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "private": true,
+  "bin": { "nwb-roundtrip": "src/cli.ts" },
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "vitest run",
+    "verify": "node src/cli.ts verify",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "h5wasm": "^0.10.3" },
+  "devDependencies": { "@types/node": "^22.20.3", "typescript": "^5.9.3", "vitest": "^2.1.9" }
+}

@@ -25,6 +25,7 @@ import type { Companion, Dtype, Plan } from "./plan.ts";
 export const TOOL = "nwb-roundtrip";
 export const VERSION = "0.6.0";
 const NDX = "ndx-roundtrip";
+const REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 const ORIGINAL = "general/original_file";
 // what the first versions wrote, still read
 const OLD_MAP = "scratch/nwb_roundtrip_map";
@@ -65,20 +66,24 @@ export function howToRebuild(): string {
     "the group /general/original_file.",
     "",
     "1. Make a buffer of 'size' bytes. 'size' is an attribute of /general/original_file.",
-    "2. 'residual' is the non-sample bytes: runs of bytes, one after another with nothing between them. 'residual_runs'",
-    "   has one row for each run, in the same order: column 0 is the run's byte offset in the original, column 1 is its",
-    "   length in bytes. Copy each run into the buffer at its offset.",
-    "3. 'segments' is a table (a group holding one dataset for each column, all of the same length), one row for each",
-    "   dataset of samples. For each row:",
-    "   - read the dataset at 'data_path';",
+    "2. 'residual' is the non-sample bytes, a one-dimensional dataset of bytes: runs of bytes, one after another with",
+    "   nothing between them. 'residual_runs' has one row for each run, in the same order: column 0 is the run's byte",
+    "   offset in the original, column 1 is its length in bytes. Copy each run into the buffer at its offset. The",
+    "   lengths add up to the length of 'residual': the runs use all of it.",
+    "3. 'segments' is a table: a group holding one dataset for each column, all of the same length. Row i of the table",
+    "   is element i of each of those datasets. (The group also holds 'id', a row counter that is not needed.) There",
+    "   is one row for each dataset of samples. Text columns may come back from an HDF5 reader as bytes and not as",
+    "   strings (b'little' in Python): decode them before comparing. For each row:",
+    "   - read the dataset at 'data_path', a path from the root of this file;",
     "   - take its elements in the numeric type the dataset has (16-bit integers stay 16-bit integers, floats stay",
-    "     floats; 'bytes_per_sample' is always the dataset's item size, and 'count' its number of elements), in the",
-    "     byte order 'byte_order' says ('little' or 'big');",
+    "     floats), in the dataset's own order (row-major if it has more than one dimension), in the byte order",
+    "     'byte_order' says ('little' or 'big'). As a check, 'bytes_per_sample' equals the dataset's item size and",
+    "     'count' equals its number of elements;",
     "   - if 'block_bytes' is 0, write those bytes into the buffer as one run starting at 'offset'. 'offset' is where",
     "     this dataset's own first sample sits in the original;",
     "   - if 'block_bytes' is not 0, several channels take turns in the original. Cut this dataset's bytes into pieces",
-    "     of 'block_bytes' bytes; piece number k, counted from 0, goes at offset + k * block_skip. The last piece may",
-    "     be short.",
+    "     of 'block_bytes' bytes; piece number k, counted from 0, goes at offset + k * block_skip. The last piece is",
+    "     short when the dataset's bytes are not a whole number of pieces.",
     "   Only the datasets listed in 'segments' are part of the original. Anything else in this file (a command",
     "   waveform under /stimulus, tables, descriptions) was added for readers and is not.",
     "4. Check: every byte of the buffer has been written exactly once, and the SHA-256 of the buffer equals the",
@@ -88,7 +93,7 @@ export function howToRebuild(): string {
     "   attribute. Its SHA-256 is its 'sha256' attribute.",
     "",
     "The Python script below does exactly this, with h5py and numpy. Save everything after the next line as rebuild.py",
-    "and run:  python rebuild.py THIS_FILE.nwb OUTPUT_FOLDER",
+    "and run:  python rebuild.py THIS_FILE.nwb OUTPUT_FOLDER   (it does not replace a file that is already there)",
     "",
     SCRIPT_MARK,
     readFileSync(join(ROOT, "spec", "rebuild.py"), "utf8"),
@@ -271,8 +276,8 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
       : opts.start
         ? `The file does not say when it was recorded. The start time, ${when}, is the word of whoever converted the file.`
         : `The file does not say when it was recorded, and no start time was given: the start time in this file is a placeholder and means nothing.`,
-    `To rebuild the original with this program: ${TOOL} restore THIS.nwb`,
-    `To rebuild it without this program, with any HDF5 reader: everything needed is in /general/original_file. (1) Make a buffer of 'size' bytes (an attribute). (2) Copy 'residual' into it run by run; each row of 'residual_runs' is a run's byte offset in the original, then its length. (3) For each row of the table 'segments', write the dataset at 'data_path', in its own numeric type and the row's 'byte_order', starting at 'offset'. (4) The SHA-256 of the buffer is the attribute 'sha256'. The steps in full, and a Python script that does them, are in /general/original_file/how_to_rebuild.`,
+    `To rebuild the original without the program that wrote this file, with any HDF5 reader: everything needed is in /general/original_file. (1) Make a buffer of 'size' bytes (an attribute). (2) Copy 'residual' into it run by run; each row of 'residual_runs' is a run's byte offset in the original, then its length. (3) For each row of the table 'segments', write the dataset at 'data_path', in its own numeric type and the row's 'byte_order', starting at 'offset': as one run when the row's 'block_bytes' is 0, and otherwise in turns, as how_to_rebuild says (following this short form alone gives a wrong file then). (4) The SHA-256 of the buffer is the attribute 'sha256'. The steps in full, and a Python script that does them, are in /general/original_file/how_to_rebuild.`,
+    `With the program that wrote this file (${TOOL}, ${REPOSITORY}): ${TOOL} restore THIS.nwb`,
   ].join("\n"));
 
   const subject = opts.subject ?? {};
@@ -423,7 +428,7 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
     if (name !== "id") d.create_attribute("description", description);
   };
   const columns: [string, string, string[] | BigInt64Array][] = [
-    ["data_path", "Path in this file of the dataset holding the samples, for example /acquisition/sweep_0001_ch0/data.", map.segments.map((s) => s.path)],
+    ["data_path", "Path in this file of the dataset holding the samples, for example /acquisition/sweep_0001_ch0_IN_0/data.", map.segments.map((s) => s.path)],
     ["offset", "Byte offset in the original file of this dataset's own first sample (not of a block it shares with other channels).", i64(map.segments.map((s) => s.offset))],
     ["bytes_per_sample", "Size of one sample in the original file, in bytes. Always the item size of the dataset: its elements are written back in the numeric type the dataset has (integer or float).", i64(map.segments.map((s) => s.bytesPerSample))],
     ["count", "Number of samples: always the number of elements of the dataset.", i64(map.segments.map((s) => s.count))],

@@ -122,7 +122,7 @@
      "name": "data_path",
      "neurodata_type_inc": "VectorData",
      "dtype": "text",
-     "doc": "Path in this file of the dataset holding the samples, for example /acquisition/sweep_0001_ch0/data."
+     "doc": "Path in this file of the dataset holding the samples, for example /acquisition/sweep_0001_ch0_IN_0/data."
     },
     {
      "name": "offset",

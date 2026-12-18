@@ -1,6 +1,6 @@
 # How nwb-roundtrip is validated
 
-nwb-roundtrip 0.5.1, 2026-12-18. This page says what has been checked, how, by whom, and what has not.
+nwb-roundtrip 0.6.0, 2026-12-18. This page says what has been checked, how, by whom, and what has not.
 
 ## The claim
 
@@ -14,7 +14,9 @@ and SHA-256. Anyone who rebuilds the original, with any code, can compare.
 
 You need an HDF5 reader. You do not need to know anything about ABF or PatchMaster files.
 
-Everything is in the group `/general/original_file` of the NWB file:
+From version 0.6.0 every NWB file says how, inside itself: `/general/notes` gives the steps in short, and
+`/general/original_file/how_to_rebuild` gives them in full with a Python script (h5py and numpy only) that does them.
+In brief, everything is in the group `/general/original_file`:
 
 1. Make an empty buffer of `size` bytes (an attribute of the group).
 2. `residual` holds every byte that is not a sample: headers, metadata, padding. `residual_runs` has one row for each
@@ -82,7 +84,27 @@ What they said was unclear, which is the to-do list for the file's own wording:
 - `offset`: not said to be this dataset's own first sample, as against the start of the shared block.
 - The numeric kind of the samples (integer or float) is the HDF5 dataset's; the table gives only the width.
 
-None of these stopped either rebuild. None is fixed yet in version 0.5.1.
+None of these stopped either rebuild. All are answered in version 0.6.0, which puts the steps and a script in the
+file itself ([the decision](adr/2026-12-18-d602-every-file-carries-how-to-rebuild-the-original-without-this.md)).
+
+**The test again, on a version 0.6.0 file.** A third fresh agent got the NWB file made from the same two-channel ABF
+file, was told to behave as a scientist with an HDF5 browser who does not know NWB's conventions, and was told not to
+open `/specifications`.
+
+- It found the instructions at the second thing it opened (`/general/notes`), and never needed `/specifications`.
+- It wrote its own rebuild from the words, without the script: identical on the first run
+  ([rebuild-from-the-words.py](outsider-test/rebuild-from-the-words.py), as it wrote it). It had glimpsed the top of
+  the stored script before writing its own, so the words were not tested entirely alone.
+- It then ran the stored script unchanged: identical.
+- It found one real fault: the short form in the notes left out the case of channels taking turns, so a reader who
+  stopped there would have built a wrong file (the SHA-256 would have shown it). That and its smaller remarks
+  (text columns arriving as bytes, row order, a path example) were fixed the same day, before version 0.6.0 was
+  released. The corrected wording has not been through a further test.
+
+`tools/recipe_check.py` repeats the mechanical part on any file: it takes the script out of the NWB file, runs it alone
+in an empty folder, and compares the result with the original. Run on the simulated PatchMaster recording, the
+two-channel ABF file, a current-clamp PatchMaster recording and the crashed recording with its six other files: all
+identical.
 
 ### 4. The samples as numbers, against another reader
 

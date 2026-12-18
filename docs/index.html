@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nwb-roundtrip: patch-clamp recordings to NWB and back, byte for byte</title>
+<meta name="description" content="Converts PatchMaster .dat and Axon .abf recordings to NWB so that the original file can be rebuilt from the NWB file, byte for byte, by anyone, without this program.">
+<style>
+  /* The house style of Tony DeFazio's sites, as cerebro's pages have it (cerebro src/app/styles.css): dark first,
+     light by the button in the top bar; the same colors, type and top bar. */
+  :root {
+    color-scheme: dark;
+    --bg: #151618; --card: #1d1f22; --ink: #e2e1dc; --muted: #9a9ea6; --line: #34373c;
+    --accent: #5aa9e6; --focus: #ffd84a; --flag: #f39c4a; --ok: #3fc9a6; --bad: #f06b5d; --teal: #7fd6e8;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f6f7f9; --card: #ffffff; --ink: #15181d; --muted: #5d6673; --line: #d9dee5;
+    --accent: #1f5fbf; --focus: #a86a00; --flag: #b4480c; --ok: #1d7a46; --bad: #c0392b; --teal: #0f8a8a;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .page { margin: 0; padding: 0 8px 4px; }
+  .sub { color: var(--muted); font-weight: 400; font-size: 0.92em; }
+  .topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-height: 34px; padding: 3px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .topbar .brand { font-weight: 700; letter-spacing: 0.02em; color: var(--ink); }
+  .topbar .grow { flex: 1; }
+  .topbar a { color: inherit; text-decoration: none; }
+  .topbar a.sub { color: var(--muted); }
+  .topbar a:hover { text-decoration: underline; }
+  button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  @media (max-width: 700px) { .topbar .wide { display: none; } }
+  .methods { max-width: 1100px; margin: 0 auto; padding: 8px 4px 40px; line-height: 1.5; }
+  .methods h1 { font-size: 1.5em; margin: 16px 0 8px; }
+  .methods h2 { font-size: 1.2em; margin: 22px 0 6px; }
+  .methods h3 { font-size: 1.05em; margin: 16px 0 4px; }
+  .methods p { margin: 6px 0; max-width: 90ch; }
+  .methods li { margin: 3px 0; max-width: 88ch; }
+  .methods ul, .methods ol { padding-left: 1.4em; margin: 6px 0; }
+  a { color: var(--accent); }
+  code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.92em; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; overflow-x: auto; line-height: 1.45; max-width: 90ch; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; margin-top: 6px; max-width: 90ch; }
+  .card.flagged { border-left: 3px solid var(--flag); }
+  .card.claim { border-left: 3px solid var(--accent); font-size: 1.1em; }
+  .tablewrap { overflow-x: auto; }
+  table.checks { width: 100%; border-collapse: collapse; }
+  table.checks th, table.checks td { text-align: left; vertical-align: top; padding: 5px 8px; border-top: 1px solid var(--line); }
+  table.checks th { color: var(--muted); font-weight: 600; }
+  table.checks td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ok { color: var(--ok); white-space: nowrap; } .flag { color: var(--flag); }
+  footer { margin-top: 28px; padding-top: 8px; border-top: 1px solid var(--line); }
+</style>
+<script>
+  // dark unless a person chose light; the choice is kept on this computer only
+  try { if (localStorage.getItem("nwb-roundtrip-theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}
+</script>
+</head>
+<body>
+<main class="page">
+<nav class="topbar" aria-label="Pages">
+  <a class="brand" href="#top" title="nwb-roundtrip: patch-clamp recordings to NWB and back, byte for byte">nwb-roundtrip</a>
+  <span class="sub wide">Patch-clamp recordings to NWB and back, byte for byte</span>
+  <span class="grow"></span>
+  <span class="sub wide" title="The converter runs on your computer. This page loads nothing but itself.">Runs on your computer; nothing is uploaded.</span>
+  <span class="sub" id="version" title="The converter's version and its date. Born: the date of the first commit.">v0.6.1 · 2026-12-18 · born 2026-12-17</span>
+  <a class="sub" href="https://github.com/syncytium2/nwb-roundtrip/blob/main/LICENSE" title="nwb-roundtrip is under the BSD 3-Clause license">License</a>
+  <a class="sub" href="#validation" title="What has been checked, how, and what has not">Validation</a>
+  <a class="sub" href="https://github.com/syncytium2/nwb-roundtrip" title="The source, the tests and the records of each decision">Source</a>
+  <a class="sub" href="https://tonydefazio.com" title="Tony DeFazio's other tools">← tonydefazio.com</a>
+  <button type="button" id="theme" title="Light or dark">Light</button>
+</nav>
+<div class="methods" id="top">
+
+<h1>Patch-clamp recordings to NWB and back, byte for byte</h1>
+<p>nwb-roundtrip converts PatchMaster <code>.dat</code> and Axon <code>.abf</code> recordings to <a href="https://www.nwb.org">NWB</a> so that the original file can be rebuilt from the NWB file, exactly.</p>
+
+<p class="card flagged"><strong>Version 0: an early version.</strong> The round trip works on every file tried. Some of what the tool adds for readers is incomplete, and this page says which parts. Read <a href="#limits">what it does not do</a> before relying on it.</p>
+
+<h2>What "lossless" means here</h2>
+<p class="card claim">Convert a recording to NWB, rebuild the recording from the NWB file, and the rebuilt file is byte for byte the original.</p>
+<p>Nothing else is meant by the word. The claim is about the NWB file, not about this program: every file the tool writes records the original's size and SHA-256, so anyone who rebuilds the original, with any code, can compare.</p>
+<p>A conversion that cannot be reversed exactly is an error, not a warning. The tool rebuilds the original from the file it has just written, and compares, before it reports success.</p>
+
+<h2>Why</h2>
+<p>Recordings shared as NWB are often converted long after the experiment, by tools that keep the samples and lose what says how to read them: scale factors that contradict the data, sweep times of zero, sweeps joined end to end, no amplifier settings. The samples are there and the experiment cannot be reconstructed.</p>
+<p>This tool takes the other position: nothing the acquisition program wrote may be lost, whether or not anyone has a use for it yet.</p>
+
+<h2>How it works</h2>
+<p>Every byte of the original goes to exactly one of two places in the NWB file:</p>
+<ul>
+  <li><strong>A series of recorded data</strong>, when the byte is part of a sample. Samples are stored in the numeric type the original used, with the scale to SI units, the unit, the sampling rate and the start time beside them. This is ordinary NWB that <code>pynwb</code> and other readers open.</li>
+  <li><strong>A block of leftover bytes</strong>, for everything else: headers, protocol and amplifier records, padding, and anything the tool does not understand. Kept verbatim.</li>
+</ul>
+<p>Because the second place takes whatever the first does not, the conversion is lossless even for header fields the tool cannot read and file versions it has not seen.</p>
+
+<h2 id="check">Check it yourself, without this program</h2>
+<p>You need a program that reads HDF5. You do not need to know anything about ABF or PatchMaster files. Every NWB file carries these instructions inside itself, in full, with a Python script that carries them out (<code>/general/original_file/how_to_rebuild</code>).</p>
+<ol>
+  <li>Make an empty buffer of <code>size</code> bytes. Everything named here is in the group <code>/general/original_file</code>.</li>
+  <li>Copy the leftover bytes (<code>residual</code>) into the buffer. Each row of <code>residual_runs</code> gives a run's byte offset in the original and its length.</li>
+  <li>For each row of the table <code>segments</code>, write the samples of the dataset it names into the buffer at its <code>offset</code>, in the dataset's own numeric type and the row's byte order. Where channels take turns in the original, the row says how.</li>
+  <li>The SHA-256 of the buffer equals the recorded <code>sha256</code>, and every byte has been written exactly once.</li>
+</ol>
+
+<h2 id="validation">What has been checked</h2>
+<div class="tablewrap">
+<table class="checks">
+  <thead><tr><th>Recordings</th><th>Files</th><th>Rebuilt byte for byte</th></tr></thead>
+  <tbody>
+    <tr><td>Public: the sample ABF files of the <a href="https://github.com/swharden/pyABF">pyABF</a> project (ABF 1 and ABF 2, Clampex 9.2 to 11.1)</td><td class="n">83</td><td class="ok">83 of 83</td></tr>
+    <tr><td>Real PatchMaster recordings, named with hashes: GnRH neurons, March 2020, voltage and current clamp (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-pna-2020.md">the list</a>)</td><td class="n">12</td><td class="ok">12 of 12</td></tr>
+    <tr><td>One lab's PatchMaster recordings, 2013 to 2021 software versions, 4.0 GB (not public; an earlier version of the tool)</td><td class="n">166</td><td class="ok">166 of 166</td></tr>
+    <tr><td>A PatchMaster recording left as seven separate files by a crash</td><td class="n">1</td><td class="ok">all 7 files</td></tr>
+    <tr><td>ABF recordings from a second lab (not public)</td><td class="n">2</td><td class="ok">2 of 2</td></tr>
+    <tr><td>A simulated PatchMaster recording, in the repository</td><td class="n">1</td><td class="ok">1 of 1</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>By readers who had only the file</h3>
+<p>Three times, a fresh AI agent was given one NWB file and nothing else: no source code, no documentation, no knowledge of the original format. Each rebuilt the original on its first try, and we compared each result with the true original, which the agent never saw. The third, working from a file that carries its own instructions, found them at the second thing it opened and rebuilt the file from the words alone.</p>
+<p>These readers were AI agents of the same family that helped write the tool. <strong>No person outside the project has done it yet.</strong> If you try, we would like to hear what was unclear.</p>
+
+<h3>Against other software</h3>
+<ul>
+  <li><strong>pyABF:</strong> for the 83 public ABF files, every sample of every channel agrees with pyABF's reading, with the unit, sampling rate and sweep count.</li>
+  <li><strong>pynwb:</strong> files validate with no errors, and the added fields read back.</li>
+  <li><strong>DANDI's validator and NWB Inspector:</strong> the only findings concern what a recording does not hold (subject, cell ID). Given those on the command line, DANDI's only remark is that the file is not inside a Dandiset.</li>
+</ul>
+<p><a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/validation.md">The full validation record</a> says how each check was run and what was found.</p>
+
+<h2 id="limits">What the round trip does not cover</h2>
+<p>The round trip proves the original's bytes are all there. It says nothing about what the tool adds for a reader's convenience. Those additions are the tool's reading of the file, and can be wrong:</p>
+<ul>
+  <li><strong>Amplifier settings</strong> (gain, capacitance and series-resistance compensation, bias current, bridge balance) are decoded from HEKA's published layouts. Where a meaning is the tool's own reading, the file says so beside the value.</li>
+  <li><strong>Time zone.</strong> Recordings store a clock time with no zone. The tool refuses to guess: you give one, and the file records that you did.</li>
+  <li><strong>Which stimulus goes with which response</strong> is written only as you state it. The names follow <a href="https://neuroconv.readthedocs.io">NeuroConv</a>.</li>
+  <li><strong>Command waveforms for ABF</strong> are made from the protocol's table for step protocols only, and are marked as made, not recorded. For ramps, trains and other protocols the NWB file holds the protocol table and no waveform.</li>
+</ul>
+<p>The values behind each of these are in the NWB file as the original stored them, so a reader who disagrees has what they need.</p>
+
+<h3>Not done yet</h3>
+<ul>
+  <li>Files over about 2 GB.</li>
+  <li>PatchMaster's stimulus as NWB stimulus series (it is kept, undecoded).</li>
+  <li>Running in a browser. It runs under Node only.</li>
+  <li>A rebuild from a file that another NWB tool has rewritten. The rebuild needs the sample datasets and <code>/general/original_file</code> as written; the recorded SHA-256 shows when they are not.</li>
+</ul>
+
+<h2>Use it</h2>
+<p>Needs <a href="https://nodejs.org">Node</a> 24 or later.</p>
+<pre><code>git clone https://github.com/syncytium2/nwb-roundtrip
+cd nwb-roundtrip
+npm install
+
+# look before converting: what each file needs from you
+node src/cli.ts scan RECORDING.dat
+
+# convert; the original is rebuilt and compared before success is reported
+node src/cli.ts convert RECORDING.dat -o RECORDING.nwb --time-zone America/Detroit
+
+# back again
+node src/cli.ts restore RECORDING.nwb -o REBUILT.dat
+
+# convert, rebuild and compare any list of files, with a report
+node src/cli.ts verify FILE... --report REPORT.md</code></pre>
+<p>A batch is scanned first, and nothing is converted until every question a file raises (a missing time zone, an unpaired stimulus) has your answer. There is a small Python wrapper that runs the same command.</p>
+
+<footer class="sub">
+  <p>nwb-roundtrip v0.6.1, 2026-12-18; born 2026-12-17. Written by Tony DeFazio, with Claude. BSD 3-Clause license. <a href="https://github.com/syncytium2/nwb-roundtrip">github.com/syncytium2/nwb-roundtrip</a></p>
+  <p>NWB files are written with the <code>ndx-roundtrip</code> extension, version 0.3.0, whose definition travels inside each file.</p>
+</footer>
+
+</div>
+</main>
+<script>
+  (function () {
+    var b = document.getElementById("theme"), root = document.documentElement;
+    function show() { b.textContent = root.dataset.theme === "light" ? "Dark" : "Light"; }
+    b.addEventListener("click", function () {
+      if (root.dataset.theme === "light") delete root.dataset.theme; else root.dataset.theme = "light";
+      try { localStorage.setItem("nwb-roundtrip-theme", root.dataset.theme || "dark"); } catch (e) {}
+      show();
+    });
+    show();
+  })();
+</script>
+</body>
+</html>

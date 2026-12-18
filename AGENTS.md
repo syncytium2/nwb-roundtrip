@@ -41,6 +41,14 @@ raise the namespace's version. A file written under an earlier version must stil
 when the layout of `/general/original_file` changes again. `schema/core-cache.json` is NWB's own schema as pynwb caches it
 (`~/.venvs/nwb/bin/python -I tools/dump_core_specs.py schema/core-cache.json` remakes it; the NWB version written is the one in it).
 
+## The page
+
+`docs/index.html` is the converter's public page, one file with no build, in the house style of Tony's other sites as
+cerebro's pages have it (dark first, the shared top bar, the same colors and type; cerebro `src/app/styles.css` and
+`SiteBar.tsx`). It states the version in two places, and a test fails when they are not the converter's. Change it with
+`docs/validation.md` and the README when what is checked changes, and look at it in a browser, dark, light and at a
+phone's width.
+
 ## The demonstration
 
 Tony, 2026-12-17: the first version must demonstrate that it is lossless. `docs/demonstration.md` is that record, made by
@@ -55,7 +63,7 @@ version changes. Only public and simulated files go in it; never a recording of 
   `.pgf` says of the series that was lost. Never bring in a repair: it adds a start time and settings no file holds.
 - ABF: ramps and trains as command waveforms, once a file's command is known from Clampex itself (the decision and
   its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); a real file from
-  the lab; a paired file compared with one NeuroConv made from the same recording.
+  a lab; a paired file compared with one NeuroConv made from the same recording.
 - PatchMaster: the stimulus tree as NWB stimulus series.
 
 ## Commands

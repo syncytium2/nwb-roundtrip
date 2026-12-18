@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { extensionFields } from "../src/datAmp.ts";
-import { howToRebuild, nwbToOriginal, SCRIPT_MARK, toNwb } from "../src/nwb.ts";
+import { howToRebuild, nwbToOriginal, SCRIPT_MARK, toNwb, VERSION } from "../src/nwb.ts";
 
 const root = join(import.meta.dirname, "..");
 const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-ext-"));
@@ -12,6 +12,15 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 type Group = InstanceType<typeof h5wasm.Group>;
 type Dataset = InstanceType<typeof h5wasm.Dataset>;
 const spec = (name: string) => JSON.parse(readFileSync(join(root, "spec", name), "utf8").replace(/^#.*\n/gm, ""));
+
+describe("what states the version", () => {
+  it("the page (docs/index.html) and package.json state the converter's version, and the page the extension's", () => {
+    const page = readFileSync(join(root, "docs", "index.html"), "utf8");
+    expect(page.split(`v${VERSION}`).length).toBe(3); // the top bar and the foot
+    expect(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version).toBe(VERSION);
+    expect(page).toContain(`extension, version ${spec("ndx-roundtrip.namespace.yaml").namespaces[0].version},`);
+  });
+});
 
 describe("the ndx-roundtrip extension", () => {
   it("the file says where every byte of the original is, in the extension's types, and carries the definitions", async () => {

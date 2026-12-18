@@ -11,10 +11,7 @@
 // (/specifications), so a reader needs only the file to know what every field means.
 // From 1, 2 and 3 the original file is rebuilt and its SHA-256 compared. convert does that itself before it reports.
 
-import { createHash, randomUUID } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import h5wasm from "h5wasm/node";
+import { asset, fileSize, h5wasm, sha256, uuid } from "./platform.ts";
 import { isAbf } from "./abf.ts";
 import { planAbf } from "./abfPlan.ts";
 import { gather, gatherSegment, rebuild, residualRanges, swapped, type Segment } from "./byteMap.ts";
@@ -31,14 +28,13 @@ const ORIGINAL = "general/original_file";
 const OLD_MAP = "scratch/nwb_roundtrip_map";
 const OLD_RESIDUAL = "scratch/nwb_roundtrip_residual";
 
-const ROOT = join(import.meta.dirname, "..");
 interface Schemas { nwbVersion: string; namespaces: Record<string, Record<string, Record<string, string>>> }
 let schemas: Schemas | undefined;
 /** NWB's schema as pynwb caches it (schema/core-cache.json) with the ndx-roundtrip extension (spec/) added. */
 function allSchemas(): Schemas {
   if (schemas) return schemas;
-  const core = JSON.parse(readFileSync(join(ROOT, "schema", "core-cache.json"), "utf8")) as Schemas;
-  const json = (name: string) => JSON.parse(readFileSync(join(ROOT, "spec", name), "utf8").replace(/^#.*\n/gm, ""));
+  const core = JSON.parse(asset("schema/core-cache.json")) as Schemas;
+  const json = (name: string) => JSON.parse(asset(`spec/${name}`).replace(/^#.*\n/gm, ""));
   const ns = json(`${NDX}.namespace.yaml`);
   const version = ns.namespaces[0].version as string;
   // in a file the type definitions are a dataset named without the .yaml
@@ -96,7 +92,7 @@ export function howToRebuild(): string {
     "and run:  python rebuild.py THIS_FILE.nwb OUTPUT_FOLDER   (it does not replace a file that is already there)",
     "",
     SCRIPT_MARK,
-    readFileSync(join(ROOT, "spec", "rebuild.py"), "utf8"),
+    asset("spec/rebuild.py"),
   ].join("\n"));
 }
 
@@ -112,14 +108,14 @@ export interface ByteMap {
   companions?: { name: string; size: number; sha256: string }[];
 }
 
-export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+export { sha256 };
 
 type Group = InstanceType<typeof h5wasm.Group>;
 
 function typed(g: { create_attribute: Group["create_attribute"] }, type: string, namespace = "core") {
   g.create_attribute("namespace", namespace);
   g.create_attribute("neurodata_type", type);
-  g.create_attribute("object_id", randomUUID());
+  g.create_attribute("object_id", uuid());
 }
 const text = (g: Group, name: string, value: string) => g.create_dataset({ name, data: value });
 const f64 = (x: number) => new Float64Array([x]);
@@ -244,7 +240,7 @@ export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Prom
   return {
     map, format: plan.format, series: plan.series.length, samples: segments.reduce((n, s) => n + s.count, 0),
     sampleBytes: segments.reduce((n, s) => n + s.count * s.bytesPerSample, 0),
-    residualBytes: ranges.reduce((n, [, length]) => n + length, 0), nwbBytes: statSync(out).size, rebuiltSha256,
+    residualBytes: ranges.reduce((n, [, length]) => n + length, 0), nwbBytes: fileSize(out), rebuiltSha256,
     start: start + (opts.utcOffset ?? ""), startFromFile,
     companions: map.companions ?? [],
   };
@@ -257,7 +253,7 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
   f.create_attribute("namespace", "core");
   f.create_attribute("neurodata_type", "NWBFile");
   f.create_attribute("nwb_version", allSchemas().nwbVersion);
-  f.create_attribute("object_id", randomUUID());
+  f.create_attribute("object_id", uuid());
   f.create_dataset({ name: "file_create_date", data: [new Date().toISOString().replace("Z", "+00:00")], shape: [1] });
   text(f, "identifier", `${TOOL}:${map.original.sha256}`);
   text(f, "session_description", `${opts.name}: ${plan.summary} Converted by ${TOOL} ${VERSION}; the original file can be rebuilt from this one byte for byte.`);

@@ -41,6 +41,13 @@ raise the namespace's version. A file written under an earlier version must stil
 when the layout of `/general/original_file` changes again. `schema/core-cache.json` is NWB's own schema as pynwb caches it
 (`~/.venvs/nwb/bin/python -I tools/dump_core_specs.py schema/core-cache.json` remakes it; the NWB version written is the one in it).
 
+## PatchMaster Next
+
+PatchMaster Next 1.0 to 1.5 writes PatchMaster's layout and is read (`docs/demonstration-public-patchmaster.md`). Next 1.6
+and later writes another, which HEKA has not described and of which no public file was found (2026-12-18): `newerLayout`
+in `src/heka.ts` refuses it by name. Do not read such a file from another reader's description alone: get a real file,
+then make it round-trip.
+
 ## The page
 
 `docs/index.html` is the converter's public page, one file with no build, in the house style of Tony's other sites as

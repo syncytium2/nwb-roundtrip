@@ -18,6 +18,27 @@ Clampex stored it and **no command waveform**; `scan` and `convert` say so for e
 A stimulus is paired with a response only when you say which goes with which (below). Nothing is lost by this: the protocol is in the file and comes back
 with it ([the decision](docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md)).
 
+## What it is for: sharing data as NIH asks
+
+NIH's [Final Policy for Data Management and Sharing](https://grants.nih.gov/grants/guide/notice-files/NOT-OD-21-013.html)
+(NOT-OD-21-013, in effect since January 25, 2023) requires a Data Management and Sharing Plan and compliance with the
+plan as approved. It defines scientific data as "the recorded factual material commonly accepted in the scientific
+community as of sufficient quality to validate and replicate research findings", and it "strongly encourages the use
+of established repositories". For patch-clamp recordings the repository is in practice DANDI, which takes NWB.
+
+A file can be valid NWB, pass every validator, and still have lost what a second lab needs to validate and replicate:
+the scale that turns stored numbers into amperes, when each sweep began, what the amplifier was set to. The
+validators check the form of the file, not whether the recording survived the conversion.
+
+This tool closes that gap in one way that can be checked. The NWB file you deposit is ordinary NWB, and it also holds
+the whole original recording: anyone can rebuild the file the rig wrote, byte for byte, and compare its SHA-256 with
+the one recorded, following instructions the file itself carries. What you share is then, provably, the recorded
+factual material and not a reading of it.
+
+What it does not do: it does not make a plan compliant. That is between you and your institute. And it does not
+supply what a recording does not hold (the subject, the cell, the time zone): you give those, and the file records
+that you did.
+
 ## Why
 
 Recordings shared as NWB are often converted long after acquisition by tools that keep the samples and lose what
@@ -171,7 +192,7 @@ samples are. `restore_check.py` compares each part with the file of the same nam
 
 | | State |
 |---|---|
-| PatchMaster bundle (one `.dat` holding data and trees), any sample type, either byte order, interleaved traces | Round trip works. Tested on the simulated fixture here, and (version 0.1.1, 2026-12-17) on every bundled PatchMaster recording found on one lab computer: 166 of 166 rebuilt byte for byte (4.0 GB, 151,529 series, voltage clamp and current clamp, PatchMaster v2x73 of 2013 to v2x91 of 2021). Those recordings are the lab's and are not listed in the demonstration. Twelve real recordings that may be named (March 2020, voltage and current clamp, version 0.6.0) are in [docs/demonstration-pna-2020.md](docs/demonstration-pna-2020.md): 12 of 12 identical, valid, and rebuilt by the script each file carries. Big-endian and interleaved files: unit-tested on made-up bytes only; no real file tried. Files over about 2 GB: not tried |
+| PatchMaster bundle (one `.dat` holding data and trees), any sample type, either byte order, interleaved traces | Round trip works. Tested on the simulated fixture here, and (version 0.1.1, 2026-12-17) on every bundled PatchMaster recording found on one lab computer: 166 of 166 rebuilt byte for byte (4.0 GB, 151,529 series, voltage clamp and current clamp, PatchMaster v2x73 of 2013 to v2x91 of 2021). Those recordings are the lab's and are not listed in the demonstration. Six public PatchMaster files, two of them written by PatchMaster Next 1.0.0 and 1.5.0, rebuild byte for byte ([docs/demonstration-public-patchmaster.md](docs/demonstration-public-patchmaster.md)); **PatchMaster Next 1.6 and later writes another layout, of which no public file was found, and is refused by name**. Twelve real recordings that may be named (March 2020, voltage and current clamp, version 0.6.0) are in [docs/demonstration-pna-2020.md](docs/demonstration-pna-2020.md): 12 of 12 identical, valid, and rebuilt by the script each file carries. Big-endian and interleaved files: unit-tested on made-up bytes only; no real file tried. Files over about 2 GB: not tried |
 | PatchMaster recording left as separate files (`NAME.dat` with `NAME.pul`, `NAME.pgf`, `NAME.amp` ... beside it), which PatchMaster leaves when it crashes during a recording | Round trip works: name the `.dat`, and the parts beside it go into the same NWB file, each kept whole and each rebuilt byte for byte ([the decision](docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md), point 4). The traces the `.pul` describes are series. Samples PatchMaster wrote after it last saved the `.pul` are in no trace: they are kept as bytes in the residual, are **not** presented as a series, and the file says how many bytes they are. Nothing is repaired or filled in. Run on one crashed lab recording (PatchMaster v2x92, a `.dat` of 89.8 MB and six parts; 2 described series, 82.2 MB described by no tree): all seven files identical, by this tool and by `tools/restore_check.py`, and `pynwb-validate` finds no errors. Tested here on a recording made up from the simulated fixture. One real recording is the whole of the evidence; a multi-trace or interleaved one has not been tried |
 | Axon ABF 1 and ABF 2: 16-bit integer and float samples; gap-free, episodic and event-driven recordings; 1 to 16 channels | Round trip works. Run on the 83 sample files of the pyABF project (15 ABF 1, versions 1.3 to 1.84; 68 ABF 2, versions 2.0 to 2.9; written by Clampex 9.2 to 11.1): 83 of 83 rebuilt byte for byte. None of these is a lab's own recording; two ABF 1.84 recordings from a lab (version 0.5.1) also rebuild byte for byte and agree with pyABF, and are not listed in the demonstration |
 | ABF: the samples in SI units | For the same 83 files, every sample of every channel (data * conversion + offset) agrees with pyABF 2.3.8's reading to its float32 rounding, with the unit, the rate and the sweep count (`tools/abf_check.py`) |

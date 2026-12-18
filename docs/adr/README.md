@@ -8,3 +8,4 @@
 - [A stimulus is paired with a response only on the word of the person converting](2026-12-18-5069-a-stimulus-is-paired-with-a-response-only-on-the-word-of-the.md) — Accepted, 2026-12-18
 - [In current clamp PatchMaster's sRsValue is written as NWB's bridge_balance, as a stated assumption](2026-12-18-49a8-in-current-clamp-patchmaster-s-srsvalue-is-written-as-nwb-s.md) — Accepted, 2026-12-18
 - [Every file carries how to rebuild the original without this program](2026-12-18-d602-every-file-carries-how-to-rebuild-the-original-without-this.md) — Accepted, 2026-12-18
+- [A PatchMaster Next 1.6 file is refused by name until a real one round-trips](2026-12-18-8f88-a-patchmaster-next-1-6-file-is-refused-by-name-until-a-real.md) — Accepted, 2026-12-18

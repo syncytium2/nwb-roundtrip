@@ -126,9 +126,29 @@ export interface HekaFile {
 //   Time       40  float64
 //   Items      48  int32
 //   IsLittle   52  byte
+//   FileFormat 56  int32     0 in files up to v2x90.2; 1000 from v2x90.3 and in PatchMaster Next 1.0 to 1.5
 //   BundleItems 64  12 x { Start int32, Length int32, Extension char[8] }
+//
+// PatchMaster Next 1.6 and later write another layout. HEKA: "Data created with PATCHMASTER NEXT 1.6 (or more recent)
+// can NOT be opened with PATCHMASTER software." HEKA has published no description of it; the open reader pyHEKA gives
+// it as format 2000, with 24-byte bundle items (64-bit start and length) and a longer trace record. No such file has
+// been read here, so one is refused by name and not read as if it had the layout above (Tony, 2026-12-18).
 
 const BUNDLE_HEADER_SIZE = 256;
+
+/**
+ * Why a bundle cannot be read, or null. `version` is the header's version text; `fileFormat` the int32 at 56.
+ * PatchMaster Next writes its version as three numbers ("v1.0.0", "1.5.0 [Build 1061]"); classic PatchMaster writes
+ * "v2x90.1, 29-Feb-2016" or, long ago, two numbers ("v1.20, 07-Jul-2004").
+ */
+export function newerLayout(version: string, fileFormat: number): string | null {
+  const next = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  const late = next !== null && (Number(next[1]) > 1 || (Number(next[1]) === 1 && Number(next[2]) >= 6));
+  if (!late && fileFormat < 2000) return null;
+  return `This file was written by PatchMaster Next 1.6 or later (version "${version}", file format ${fileFormat}). ` +
+    "HEKA changed the file layout at Next 1.6, and this program has not been checked on such a file, so it is refused " +
+    "and not misread. Files from PatchMaster Next 1.0 to 1.5 and from PatchMaster are read.";
+}
 
 async function readBundleHeader(src: ByteSource) {
   const h = await src.read(0, BUNDLE_HEADER_SIZE);
@@ -142,6 +162,8 @@ async function readBundleHeader(src: ByteSource) {
   // DAT1 bundles predate the endianness flag and are big-endian (68k/PPC Macs)
   const littleEndian = signature === "DAT2" ? h[52] !== 0 : false;
   const view = new DataView(h.buffer, h.byteOffset, h.byteLength);
+  const refused = signature === "DAT2" ? newerLayout(version, view.getInt32(56, littleEndian)) : null;
+  if (refused) throw new Error(refused);
   const items: BundleItem[] = [];
   for (let i = 0; i < 12; i++) {
     const o = 64 + 16 * i;

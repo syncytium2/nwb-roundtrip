@@ -65,8 +65,9 @@
   <span class="sub wide">Patch-clamp recordings to NWB and back, byte for byte</span>
   <span class="grow"></span>
   <span class="sub wide" title="The converter runs on your computer. This page loads nothing but itself.">Runs on your computer; nothing is uploaded.</span>
-  <span class="sub" id="version" title="The converter's version and its date. Born: the date of the first commit.">v0.6.1 · 2026-12-18 · born 2026-12-17</span>
+  <span class="sub" id="version" title="The converter's version and its date. Born: the date of the first commit.">v0.6.2 · 2026-12-18 · born 2026-12-17</span>
   <a class="sub" href="https://github.com/syncytium2/nwb-roundtrip/blob/main/LICENSE" title="nwb-roundtrip is under the BSD 3-Clause license">License</a>
+  <a class="sub" href="#nih" title="What the tool is for: sharing data under NIH's Data Management and Sharing Policy">NIH policy</a>
   <a class="sub" href="#validation" title="What has been checked, how, and what has not">Validation</a>
   <a class="sub" href="https://github.com/syncytium2/nwb-roundtrip" title="The source, the tests and the records of each decision">Source</a>
   <a class="sub" href="https://tonydefazio.com" title="Tony DeFazio's other tools">← tonydefazio.com</a>
@@ -83,6 +84,12 @@
 <p class="card claim">Convert a recording to NWB, rebuild the recording from the NWB file, and the rebuilt file is byte for byte the original.</p>
 <p>Nothing else is meant by the word. The claim is about the NWB file, not about this program: every file the tool writes records the original's size and SHA-256, so anyone who rebuilds the original, with any code, can compare.</p>
 <p>A conversion that cannot be reversed exactly is an error, not a warning. The tool rebuilds the original from the file it has just written, and compares, before it reports success.</p>
+
+<h2 id="nih">What it is for: sharing data as NIH asks</h2>
+<p>NIH's <a href="https://grants.nih.gov/grants/guide/notice-files/NOT-OD-21-013.html">Final Policy for Data Management and Sharing</a> (NOT-OD-21-013, in effect since January 25, 2023) requires a Data Management and Sharing Plan and compliance with the plan as approved. It defines scientific data as "the recorded factual material commonly accepted in the scientific community as of sufficient quality to validate and replicate research findings", and it "strongly encourages the use of established repositories". For patch-clamp recordings the repository is in practice <a href="https://dandiarchive.org">DANDI</a>, which takes NWB.</p>
+<p>A file can be valid NWB, pass every validator, and still have lost what a second lab needs to validate and replicate: the scale that turns stored numbers into amperes, when each sweep began, what the amplifier was set to. The validators check the form of the file, not whether the recording survived the conversion.</p>
+<p>This tool closes that gap in one way that can be checked. The NWB file you deposit is ordinary NWB, and it also holds the whole original recording: anyone can rebuild the file the rig wrote, byte for byte, and compare its SHA-256 with the one recorded, following instructions the file itself carries. What you share is then, provably, the recorded factual material and not a reading of it.</p>
+<p>What it does not do: it does not make a plan compliant. That is between you and your institute. And it does not supply what a recording does not hold (the subject, the cell, the time zone): you give those, and the file records that you did.</p>
 
 <h2>Why</h2>
 <p>Recordings shared as NWB are often converted long after the experiment, by tools that keep the samples and lose what says how to read them: scale factors that contradict the data, sweep times of zero, sweeps joined end to end, no amplifier settings. The samples are there and the experiment cannot be reconstructed.</p>
@@ -112,6 +119,7 @@
   <tbody>
     <tr><td>Public: the sample ABF files of the <a href="https://github.com/swharden/pyABF">pyABF</a> project (ABF 1 and ABF 2, Clampex 9.2 to 11.1)</td><td class="n">83</td><td class="ok">83 of 83</td></tr>
     <tr><td>Real PatchMaster recordings, named with hashes: GnRH neurons, March 2020, voltage and current clamp (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-pna-2020.md">the list</a>)</td><td class="n">12</td><td class="ok">12 of 12</td></tr>
+    <tr><td>Public PatchMaster files: two written by PatchMaster Next (1.0.0 and 1.5.0), four by PatchMaster of 2004 to 2019 (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-public-patchmaster.md">sources and hashes</a>)</td><td class="n">6</td><td class="ok">6 of 6</td></tr>
     <tr><td>One lab's PatchMaster recordings, 2013 to 2021 software versions, 4.0 GB (not public; an earlier version of the tool)</td><td class="n">166</td><td class="ok">166 of 166</td></tr>
     <tr><td>A PatchMaster recording left as seven separate files by a crash</td><td class="n">1</td><td class="ok">all 7 files</td></tr>
     <tr><td>ABF recordings from a second lab (not public)</td><td class="n">2</td><td class="ok">2 of 2</td></tr>
@@ -144,6 +152,7 @@
 
 <h3>Not done yet</h3>
 <ul>
+  <li><strong>PatchMaster Next 1.6 and later.</strong> HEKA changed the file layout at 1.6 and has published no description of it. No public file of that kind was found. The tool refuses one by name; it does not read it. Files from PatchMaster Next 1.0 to 1.5 are read.</li>
   <li>Files over about 2 GB.</li>
   <li>PatchMaster's stimulus as NWB stimulus series (it is kept, undecoded).</li>
   <li>Running in a browser. It runs under Node only.</li>
@@ -170,7 +179,7 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
 <p>A batch is scanned first, and nothing is converted until every question a file raises (a missing time zone, an unpaired stimulus) has your answer. There is a small Python wrapper that runs the same command.</p>
 
 <footer class="sub">
-  <p>nwb-roundtrip v0.6.1, 2026-12-18; born 2026-12-17. Written by Tony DeFazio, with Claude. BSD 3-Clause license. <a href="https://github.com/syncytium2/nwb-roundtrip">github.com/syncytium2/nwb-roundtrip</a></p>
+  <p>nwb-roundtrip v0.6.2, 2026-12-18; born 2026-12-17. Written by Tony DeFazio, with Claude. BSD 3-Clause license. <a href="https://github.com/syncytium2/nwb-roundtrip">github.com/syncytium2/nwb-roundtrip</a></p>
   <p>NWB files are written with the <code>ndx-roundtrip</code> extension, version 0.3.0, whose definition travels inside each file.</p>
 </footer>
 

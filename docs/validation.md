@@ -1,6 +1,6 @@
 # How nwb-roundtrip is validated
 
-nwb-roundtrip 0.6.1, 2026-12-18. This page says what has been checked, how, by whom, and what has not.
+nwb-roundtrip 0.6.2, 2026-12-18. This page says what has been checked, how, by whom, and what has not.
 
 ## The claim
 
@@ -42,6 +42,7 @@ does the same for any list of files and writes a report.
 | Simulated PatchMaster recording (in this repository) | 1 | identical |
 | One lab's PatchMaster recordings (PatchMaster v2x73 to v2x91, voltage and current clamp, 4.0 GB), version 0.1.1 | 166 | 166 identical |
 | Tony DeFazio's PNA recordings of March 2020 (PatchMaster v2x90.1, voltage and current clamp in one file; 263 MB), version 0.6.0. Named, with hashes, in [demonstration-pna-2020.md](demonstration-pna-2020.md) | 12 | 12 identical |
+| Public PatchMaster files: two written by PatchMaster Next (1.0.0 and 1.5.0), four by PatchMaster of 2004 to 2019. Sources and hashes in [demonstration-public-patchmaster.md](demonstration-public-patchmaster.md) | 6 | 6 identical |
 | A PatchMaster recording left as separate files by a crash | 1 (7 files) | all 7 identical |
 | ABF 1.84 recordings from a second lab | 2 | 2 identical |
 
@@ -148,6 +149,9 @@ convenience, which is the tool's reading of the file and can be wrong:
 The original values behind each of these are in the NWB file as stored, so a reader who disagrees has what they need.
 
 ## Not yet done
+
+- **PatchMaster Next 1.6 and later.** HEKA changed the file layout at 1.6 and has published no description of it. No
+  public file was found (2026-12-18). The tool refuses such a file by name; it does not read it.
 
 - Files over about 2 GB.
 - Big-endian and interleaved PatchMaster files: tested on made-up bytes only.

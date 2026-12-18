@@ -145,6 +145,7 @@ describe("the NWB fields", () => {
     expect(f.gain.value).toBe(5e9);
     expect(f.gain.unit).toBeUndefined();
     expect(f.whole_cell_capacitance_comp).toMatchObject({ value: 12e-12, unit: "farads" });
+    expect(f.capacitance_slow).toMatchObject({ value: 12e-12, unit: "farads" });
     expect(f.whole_cell_series_resistance_comp).toMatchObject({ value: 1e7, unit: "ohms" });
     expect(f.resistance_comp_correction).toMatchObject({ value: 0, unit: "percent" });
     expect(f.resistance_comp_correction.from).toMatch(/off/);
@@ -152,13 +153,14 @@ describe("the NWB fields", () => {
     expect(f.capacitance_fast.value).toBeCloseTo(5e-12, 24);
     expect(f.capacitance_fast.unit).toBe("farads");
     expect(f.capacitance_fast.from).toMatch(/sCFastAmp1 \+ sCFastAmp2/);
-    for (const never of ["capacitance_slow", "resistance_comp_bandwidth", "resistance_comp_prediction"]) expect(f[never]).toBeUndefined();
+    for (const never of ["resistance_comp_bandwidth", "resistance_comp_prediction"]) expect(f[never]).toBeUndefined();
   });
 
   it("a dial is not written as a compensation in use", () => {
     // C-slow off: the trace record holds 0 though the state keeps the dial's 12 pF and a G-series
     const off = byName("VoltageClampSeries", {}, { cSlow_F: 0 });
     expect(off.whole_cell_capacitance_comp.value).toBe(0);
+    expect(off.capacitance_slow.value).toBe(0);
     expect(off.whole_cell_series_resistance_comp).toBeUndefined();
     // Rs compensation off with the dial at 0.7
     expect(byName("VoltageClampSeries", { rsOn: 0, rsFraction: 0.7 }).resistance_comp_correction.value).toBe(0);

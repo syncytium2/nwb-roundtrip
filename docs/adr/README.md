@@ -2,3 +2,4 @@
 
 - [NWB's capacitance_fast is the sum of PatchMaster's two C-fast amplitudes](2026-12-17-2b7b-nwb-s-capacitance-fast-is-the-sum-of-patchmaster-s-two-c-fas.md) — Accepted, 2026-12-17
 - [A command waveform is written only where the ABF epoch table alone decides every sample](2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md) — Proposed, 2026-12-17
+- [PatchMaster's C-slow is written as NWB's capacitance_slow](2026-12-18-8ae1-patchmaster-s-c-slow-is-written-as-nwb-s-capacitance-slow.md) — Accepted, 2026-12-18

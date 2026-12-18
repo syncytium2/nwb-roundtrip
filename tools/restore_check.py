@@ -104,7 +104,7 @@ def main():
                 print(f"    {name}: {type(s).__name__}, {s.data.shape[0]} samples of {s.data.dtype}, unit {s.unit}, conversion {s.conversion!r}, rate {s.rate!r} Hz, starts {s.starting_time!r} s")
             # the standard layer against the original's bytes: data * conversion from pynwb, and the raw samples
             first = nwb.acquisition[list(nwb.acquisition)[0]]
-            extra = {k: getattr(first, k) for k in ("gain", "capacitance_fast", "capacitance_fast_amplitude_1", "capacitance_fast_amplitude_2", "capacitance_fast_tau", "liquid_junction_potential", "pipette_offset", "holding_potential", "lowpass_filter_bandwidth", "whole_cell_capacitance_comp", "resistance_comp_correction", "bias_current") if getattr(first, k, None) is not None}
+            extra = {k: getattr(first, k) for k in ("gain", "capacitance_fast", "capacitance_slow", "capacitance_fast_amplitude_1", "capacitance_fast_amplitude_2", "capacitance_fast_tau", "liquid_junction_potential", "pipette_offset", "holding_potential", "lowpass_filter_bandwidth", "whole_cell_capacitance_comp", "resistance_comp_correction", "bias_current") if getattr(first, k, None) is not None}
             if extra:
                 print("    its amplifier settings, as pynwb reads them: " + ", ".join(f"{k} {float(v):.6g}" for k, v in extra.items()))
             if "original_file" in nwb.lab_meta_data:

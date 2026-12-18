@@ -22,7 +22,7 @@ import { datSeries, planDat } from "./dat.ts";
 import type { Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.2.0";
+export const VERSION = "0.2.1";
 const NDX = "ndx-roundtrip";
 const ORIGINAL = "general/original_file";
 // what the first versions wrote, still read

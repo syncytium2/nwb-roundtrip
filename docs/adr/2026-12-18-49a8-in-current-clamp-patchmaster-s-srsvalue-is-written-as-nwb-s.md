@@ -47,3 +47,12 @@ Nothing is decided here for ABF: no bridge field has been found in either ABF ve
   it: a current-clamp recording with a bridge set and written down by the person who set it. Until that is done the
   assumption stays stated; when it is done, this ADR is amended with what was found.
 - Nothing in the round trip changes: the field is made from the residual's bytes and is no part of the byte map.
+
+## Amendments
+
+- 2026-12-18. Current-clamp recordings with a bridge that is not 0 have now been seen: Tony DeFazio's twelve PNA
+  recordings of March 2020. Of their 910 current-clamp series, 890 store `sRsValue` between 3.98 and 13.88 megohms and
+  20 store 0. In every one looked at, `sRsFraction` is 0.95 and `sRsValue` is `sRsFraction` / `sGSeries` (0.94988 /
+  2.2186e-7 S = 4.2815 megohms, stored 4,281,465 ohms). So in current clamp as in voltage clamp the stored value is
+  the fraction of the series resistance, and the bridge written is 95 percent of it. This agrees with the assumption
+  and does not settle it: the value has still not been compared with a setting a person wrote down.

@@ -41,6 +41,7 @@ does the same for any list of files and writes a report.
 | Public: the sample ABF files of the pyABF project (15 ABF 1, 68 ABF 2; Clampex 9.2 to 11.1) | 83 | 83 identical |
 | Simulated PatchMaster recording (in this repository) | 1 | identical |
 | One lab's PatchMaster recordings (PatchMaster v2x73 to v2x91, voltage and current clamp, 4.0 GB), version 0.1.1 | 166 | 166 identical |
+| Tony DeFazio's PNA recordings of March 2020 (PatchMaster v2x90.1, voltage and current clamp in one file; 263 MB), version 0.6.0. Named, with hashes, in [demonstration-pna-2020.md](demonstration-pna-2020.md) | 12 | 12 identical |
 | A PatchMaster recording left as separate files by a crash | 1 (7 files) | all 7 identical |
 | ABF 1.84 recordings from a second lab | 2 | 2 identical |
 
@@ -103,8 +104,8 @@ open `/specifications`.
 
 `tools/recipe_check.py` repeats the mechanical part on any file: it takes the script out of the NWB file, runs it alone
 in an empty folder, and compares the result with the original. Run on the simulated PatchMaster recording, the
-two-channel ABF file, a current-clamp PatchMaster recording and the crashed recording with its six other files: all
-identical.
+two-channel ABF file, a current-clamp PatchMaster recording, the crashed recording with its six other files, and the
+twelve PNA recordings of 2020: all identical.
 
 ### 4. The samples as numbers, against another reader
 
@@ -133,7 +134,9 @@ convenience, which is the tool's reading of the file and can be wrong:
 
 - **Amplifier settings in NWB's fields** (gain, capacitance and series-resistance compensation, bias current).
   Decoded from HEKA's published layouts. Where a meaning is the tool's assumption, the file says so beside the value;
-  the bridge balance in current clamp is one, and has not been compared with a setting a person wrote down.
+  the bridge balance in current clamp is one. In the PNA recordings of 2020, 890 current-clamp series store a bridge
+  that is not 0 (4.0 to 13.9 megohms), each 95 percent of the series resistance stored beside it, which is what the
+  assumption predicts. It has still not been compared with a setting a person wrote down.
 - **Time zone.** Recordings store a clock time with no zone. The person converting must give one; the file records
   what they gave. A wrong answer gives wrong absolute times and leaves the round trip untouched.
 - **Which stimulus goes with which response.** Written only as the person converting states it. Not checked against

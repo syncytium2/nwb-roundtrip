@@ -2,6 +2,7 @@
 // nwb-roundtrip: PatchMaster .dat and Axon .abf to NWB and back, byte for byte.
 //
 //   nwb-roundtrip convert FILE [-o OUT.nwb] --utc-offset -05:00 [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
+//       [--subject-id ID] [--species "Mus musculus"] [--sex M|F|U|O] [--age P60D] [--cell-id ID | --cell-id ELECTRODE=ID ...]
 //   nwb-roundtrip restore FILE.nwb [-o OUT]
 //   nwb-roundtrip describe FILE...      what convert would write: the series, their types and units, and what the file leaves unsaid
 //   nwb-roundtrip verify FILE... [--report REPORT.md]        convert each to a temporary NWB, rebuild, compare; nothing is kept
@@ -20,6 +21,8 @@ const flag = (name: string) => {
 };
 const USAGE = `usage:
   ${TOOL} convert FILE [-o OUT.nwb] --utc-offset -05:00 [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
+      [--subject-id ID] [--species "Mus musculus"] [--sex M|F|U|O] [--age P60D]
+      [--cell-id ID | --cell-id ELECTRODE=ID ...]     written as given; left out when not given
   ${TOOL} restore FILE.nwb [-o OUT]
   ${TOOL} describe FILE...
   ${TOOL} verify FILE... [--report REPORT.md]
@@ -34,6 +37,9 @@ const utcOffset = flag("--utc-offset");
 const start = flag("--start");
 const report = flag("--report");
 const gzip = Number(flag("--gzip") ?? 4);
+const subject = { id: flag("--subject-id"), species: flag("--species"), sex: flag("--sex"), age: flag("--age") };
+const cellIdArgs: string[] = [];
+for (let c = flag("--cell-id"); c !== undefined; c = flag("--cell-id")) cellIdArgs.push(c);
 const [command, ...files] = args;
 if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
   console.error(`--utc-offset wants the form -05:00, not "${utcOffset}"`);
@@ -87,11 +93,26 @@ if (command === "describe") {
   }
   const bytes = new Uint8Array(readFileSync(file));
   try {
-    const r = await toNwb(bytes, to, { name: basename(file), utcOffset, start, gzip });
+    // a cell ID belongs to an electrode: bare when the file has one, ELECTRODE=ID when it has several
+    let cellIds: Record<string, string> | undefined;
+    if (cellIdArgs.length) {
+      const electrodes = (await planOf(bytes)).electrodes.map((e) => e.name);
+      cellIds = {};
+      for (const a of cellIdArgs) {
+        const eq = a.indexOf("=");
+        const named = eq > 0 && electrodes.includes(a.slice(0, eq));
+        if (named) cellIds[a.slice(0, eq)] = a.slice(eq + 1);
+        else if (electrodes.length === 1) cellIds[electrodes[0]] = a;
+        else throw new Error(`this file has ${electrodes.length} electrodes (${electrodes.join(", ")}); say which cell is whose: --cell-id ${electrodes[0]}=ID`);
+      }
+    }
+    const r = await toNwb(bytes, to, { name: basename(file), utcOffset, start, gzip, subject, cellIds });
     console.log(`${TOOL} ${VERSION}: ${file} -> ${to}`);
     if (!r.startFromFile) console.log(`  the file does not say when it was recorded; start time ${r.start} as given`);
     else if (start !== undefined) console.log(`  --start was not used: the file says it began ${r.start}`);
     console.log(`  ${r.series} series, ${r.samples} samples; ${r.residualBytes} bytes of headers and the rest kept verbatim`);
+    const given = [subject.id && "subject ID", subject.species && "species", subject.sex && "sex", subject.age && "age", cellIds && "cell ID"].filter(Boolean);
+    console.log(given.length ? `  written as given: ${given.join(", ")}` : `  no subject or cell ID given: none is written (DANDI asks for both)`);
     console.log(`  original ${mb(bytes.byteLength)}, NWB ${mb(r.nwbBytes)}`);
     console.log(`  rebuilt from the NWB and compared: identical, SHA-256 ${r.rebuiltSha256}`);
   } catch (e) {

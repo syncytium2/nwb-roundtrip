@@ -16,7 +16,7 @@ const FIXTURE = join(import.meta.dirname, "..", "fixtures", "simulated-lp.dat");
 const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-amp-test-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-interface Made { mode?: number; gain?: number; rsOn?: number; rsFraction?: number; gSeries?: number; lj?: number; vp?: number; iHold?: number; kind?: number }
+interface Made { mode?: number; gain?: number; rsOn?: number; rsFraction?: number; gSeries?: number; lj?: number; vp?: number; iHold?: number; kind?: number; cccFastOn?: number }
 
 function madeState(o: Made = {}, le = true): Uint8Array {
   const b = new Uint8Array(AMPLIFIER_STATE_SIZE);
@@ -39,6 +39,7 @@ function madeState(o: Made = {}, le = true): Uint8Array {
   b[232] = o.kind ?? 3; // sAmplKind
   b[237] = o.mode ?? 1; // sMode
   b[240] = o.rsOn ?? 0; // sRsOn
+  b[285] = o.cccFastOn ?? 0; // sCCCFastOn
   b[282] = 1; // sStimFilterOn
   v.setFloat64(264, 10000, le); // sImon1Bandwidth
   b.set(new TextEncoder().encode("01-Jan-2026"), 344); // sCalibDate
@@ -173,6 +174,16 @@ describe("the NWB fields", () => {
     const f = byName("CurrentClampSeries", { mode: 2, iHold: -2e-11 });
     expect(Object.keys(f)).toEqual(["bias_current"]);
     expect(f.bias_current.value).toBe(-2e-11);
+  });
+
+  it("current clamp: C-fast is the capacitance compensation when the state says it is on, and is left out when not", () => {
+    const on = byName("CurrentClampSeries", { mode: 2, iHold: 0, cccFastOn: 1 });
+    expect(Object.keys(on)).toEqual(["bias_current", "capacitance_compensation"]);
+    expect(on.capacitance_compensation.value).toBeCloseTo(5e-12, 24);
+    expect(on.capacitance_compensation.unit).toBe("farads");
+    expect(byName("CurrentClampSeries", { mode: 2, iHold: 0, cccFastOn: 0 }).capacitance_compensation).toBeUndefined();
+    // never in voltage clamp
+    expect(byName("VoltageClampSeries", { cccFastOn: 1 }).capacitance_compensation).toBeUndefined();
   });
 
   it("nothing without a state, or when the state's mode is not the series' clamp", () => {

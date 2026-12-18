@@ -6,7 +6,7 @@ import h5wasm from "h5wasm/node";
 import { readAbf } from "../src/abf.ts";
 import { planAbf, siOf } from "../src/abfPlan.ts";
 import { residualRanges } from "../src/byteMap.ts";
-import { nwbToOriginal, sha256, toNwb } from "../src/nwb.ts";
+import { nwbToOriginal, refusePerson, sha256, toNwb } from "../src/nwb.ts";
 
 // ABF files built here, byte by byte, from Axon's header layout. Nothing in them was recorded.
 const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-abf-"));
@@ -223,5 +223,44 @@ describe("ABF to NWB and back", () => {
     expect(r.startFromFile).toBe(false);
     const dated = await toNwb(abf1(), join(dir, "e.nwb"), { name: "dated.abf", utcOffset: "-05:00", start: "2001-02-03T04:05:06" });
     expect(dated.start).toBe("2021-06-29T14:03:07.250-05:00");
+  });
+
+  it("subject and cell ID are written as given, left out when not given, and refused when they are not NWB's forms", async () => {
+    await h5wasm.ready;
+    const plain = join(dir, "s0.nwb");
+    await toNwb(abf1(), plain, { name: "made.abf", utcOffset: "-05:00" });
+    let f = new h5wasm.File(plain, "r");
+    const electrodes = (f.get("general/intracellular_ephys") as InstanceType<typeof h5wasm.Group>).keys();
+    expect(f.get("general/subject")).toBeNull();
+    expect(f.get(`general/intracellular_ephys/${electrodes[0]}/cell_id`)).toBeNull();
+    f.close();
+    expect(electrodes.length).toBe(2);
+
+    const out = join(dir, "s1.nwb");
+    const original = abf1();
+    const r = await toNwb(original, out, { name: "made.abf", utcOffset: "-05:00", subject: { id: "m1", sex: "F", age: "P60D" }, cellIds: { [electrodes[1]]: "cell 2" } });
+    expect(r.rebuiltSha256).toBe(sha256(original));
+    f = new h5wasm.File(out, "r");
+    try {
+      const subject = f.get("general/subject") as InstanceType<typeof h5wasm.Group>;
+      expect(subject.attrs.neurodata_type.value).toBe("Subject");
+      expect((subject.get("subject_id") as InstanceType<typeof h5wasm.Dataset>).value).toBe("m1");
+      expect((subject.get("sex") as InstanceType<typeof h5wasm.Dataset>).value).toBe("F");
+      expect((subject.get("age") as InstanceType<typeof h5wasm.Dataset>).value).toBe("P60D");
+      expect(subject.get("species")).toBeNull();
+      expect(f.get(`general/intracellular_ephys/${electrodes[0]}/cell_id`)).toBeNull();
+      expect((f.get(`general/intracellular_ephys/${electrodes[1]}/cell_id`) as InstanceType<typeof h5wasm.Dataset>).value).toBe("cell 2");
+    } finally {
+      f.close();
+    }
+
+    const bad = (o: Parameters<typeof refusePerson>[0]) => refusePerson(o, electrodes);
+    expect(bad({ subject: { sex: "female" } })).toMatch(/M, F, U/);
+    expect(bad({ subject: { age: "60 days" } })).toMatch(/ISO 8601/);
+    expect(bad({ subject: { age: "P" } })).toMatch(/ISO 8601/);
+    expect(bad({ subject: { age: "P10W" } })).toBeNull();
+    expect(bad({ subject: { id: " " } })).toMatch(/empty/);
+    expect(bad({ cellIds: { nobody: "c" } })).toMatch(/no electrode named/);
+    await expect(toNwb(abf1(), join(dir, "s2.nwb"), { name: "made.abf", utcOffset: "-05:00", subject: { sex: "x" } })).rejects.toThrow(/M, F, U/);
   });
 });

@@ -52,12 +52,17 @@ export interface NwbField {
  *                                      fields. docs/adr/2026-12-17-2b7b-nwb-s-capacitance-fast-is-the-sum-of-patchmaster-s-two-c-fas.md
  * CurrentClampSeries, state in CCMode:
  *   bias_current                       sCCIHold, amperes.
+ *   capacitance_compensation           sCFastAmp1 + sCFastAmp2, farads, when sCCCFastOn is not 0: in current clamp the
+ *                                      amplifier's C-fast "becomes a 'negative capacitance' adjustment" (HEKA EPC 10 USB
+ *                                      manual, March 2023, on current clamp). When sCCCFastOn is 0 the field is left out:
+ *                                      HEKA's notes give that byte a name and no meaning, so it is not read as "0 farads".
+ *                                      docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md
  *
  * Not written, because the file holds no value known to mean that:
  *   resistance_comp_bandwidth  the state holds a time constant (sRsTau) and a speed code (sRsSlow), not a bandwidth.
  *   resistance_comp_prediction no such value in the state.
- *   bridge_balance, capacitance_compensation, and gain in current clamp (V/V): the state has no field of that name;
- *                              what an EPC amplifier uses for them (sRsValue, sRsFraction, sRsOn, sCCCFastOn, sCCGain,
+ *   bridge_balance and gain in current clamp (V/V): the state has no field of that name;
+ *                              what an EPC amplifier uses for them (sRsValue, sRsFraction, sRsOn, sCCGain,
  *                              sVmonFactor ...) is in the comments, as stored.
  */
 export function standardFields(type: string, found: FoundState | null, trace: TraceAmplifier): NwbField[] {
@@ -84,6 +89,9 @@ export function standardFields(type: string, found: FoundState | null, trace: Tr
   }
   if (type === "CurrentClampSeries" && s.mode === "CCMode") {
     if (ok(s.ccIHold_A)) out.push({ name: "bias_current", value: s.ccIHold_A, from: "sCCIHold, amperes" });
+    if (s.codes.sCCCFastOn !== 0 && ok(s.cFastAmp1_F) && ok(s.cFastAmp2_F) && s.cFastAmp1_F >= 0 && s.cFastAmp2_F >= 0) {
+      out.push({ name: "capacitance_compensation", value: s.cFastAmp1_F + s.cFastAmp2_F, unit: "farads", from: "sCFastAmp1 + sCFastAmp2, sCCCFastOn set: C-Fast Total, which in current clamp is the amplifier's negative-capacitance adjustment (HEKA EPC 10 USB manual)" });
+    }
   }
   return out;
 }
@@ -162,8 +170,8 @@ export function readAmplifiers(bytes: Uint8Array, heka: HekaFile): Amplifiers {
     deviceDescription: [
       `Patch-clamp amplifier(s) as driven by PatchMaster ${heka.version}.${name ? ` PatchMaster names the amplifier "${name}".` : ""}`,
       `Where PatchMaster stored an amplifier state for a series, the liquid junction potential, pipette offset, holding potential, C-fast amplitudes and time constant, and filter bandwidth are fields of the series (ndx-roundtrip extension), and the whole state is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
-      `In NWB's own fields: gain (sCurrentGain, V/A, voltage clamp), capacitance_slow and whole_cell_capacitance_comp (both the trace's C-slow, the same value; 0 means none applied), whole_cell_series_resistance_comp (1/G-series, only when C-slow is not 0), resistance_comp_correction (100 x sRsFraction; 0 when the compensation is off), capacitance_fast (sCFastAmp1 + sCFastAmp2, the amplifier's C-Fast Total: the sum of the unfiltered and the filtered C-fast amplitude, as HEKA's EPC 10 USB manual defines it; the two amplitudes and the time constant are also written apart, as capacitance_fast_amplitude_1, _2 and capacitance_fast_tau), bias_current (sCCIHold, current clamp).`,
-      `Not written, because the file holds no value known to mean that: resistance_comp_bandwidth, resistance_comp_prediction, bridge_balance, capacitance_compensation, gain in current clamp.`,
+      `In NWB's own fields: gain (sCurrentGain, V/A, voltage clamp), capacitance_slow and whole_cell_capacitance_comp (both the trace's C-slow, the same value; 0 means none applied), whole_cell_series_resistance_comp (1/G-series, only when C-slow is not 0), resistance_comp_correction (100 x sRsFraction; 0 when the compensation is off), capacitance_fast (sCFastAmp1 + sCFastAmp2, the amplifier's C-Fast Total: the sum of the unfiltered and the filtered C-fast amplitude, as HEKA's EPC 10 USB manual defines it; the two amplitudes and the time constant are also written apart, as capacitance_fast_amplitude_1, _2 and capacitance_fast_tau), bias_current (sCCIHold, current clamp), capacitance_compensation (current clamp: sCFastAmp1 + sCFastAmp2 when sCCCFastOn is set; left out when it is not).`,
+      `Not written, because the file holds no value known to mean that: resistance_comp_bandwidth, resistance_comp_prediction, bridge_balance, gain in current clamp.`,
       `Layouts: HEKA's AmplTreeFile_v9.txt and PulsedFile_v9.txt (PatchMaster v2.74). The state's bytes are also in /general/original_file/residual, verbatim, with the rest of PatchMaster's trees.`,
     ].join(" "),
     comments(type, t) {

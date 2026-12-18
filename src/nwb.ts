@@ -22,7 +22,7 @@ import { datSeries, planDat } from "./dat.ts";
 import type { Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.2.1";
+export const VERSION = "0.3.0";
 const NDX = "ndx-roundtrip";
 const ORIGINAL = "general/original_file";
 // what the first versions wrote, still read
@@ -98,6 +98,26 @@ export interface Options {
   placeholderStart?: boolean;
   /** gzip level for the samples, 0 to 9; 0 stores them uncompressed. */
   gzip?: number;
+  /**
+   * The animal, on the word of whoever converts the file: no recording holds it. Each part is written when given and
+   * left out when not; nothing is filled in. sex is NWB's M, F, U or O; age an ISO 8601 duration such as P60D.
+   */
+  subject?: { id?: string; species?: string; sex?: string; age?: string };
+  /** The cell each electrode recorded, by the electrode's name in this file. Given, never made up. */
+  cellIds?: Record<string, string>;
+}
+
+/** What a subject or cell detail must look like, or the reason it is refused. Null when it is fine. */
+export function refusePerson(opts: Pick<Options, "subject" | "cellIds">, electrodes: string[]): string | null {
+  const s = opts.subject ?? {};
+  for (const [k, v] of Object.entries(s)) if (v !== undefined && v.trim() === "") return `the subject's ${k} is empty`;
+  if (s.sex !== undefined && !["M", "F", "U", "O"].includes(s.sex)) return `sex is M, F, U (unknown) or O (other) in NWB, not "${s.sex}"`;
+  if (s.age !== undefined && !/^P(?=\d|T\d)(\d+(\.\d+)?Y)?(\d+(\.\d+)?M)?(\d+(\.\d+)?W)?(\d+(\.\d+)?D)?(T(\d+(\.\d+)?H)?(\d+(\.\d+)?M)?(\d+(\.\d+)?S)?)?$/.test(s.age)) return `age is an ISO 8601 duration in NWB, such as P60D for 60 days or P10W for 10 weeks, not "${s.age}"`;
+  for (const [name, id] of Object.entries(opts.cellIds ?? {})) {
+    if (!electrodes.includes(name)) return `no electrode named "${name}" in this file; its electrodes are ${electrodes.join(", ")}`;
+    if (id.trim() === "") return `the cell ID for ${name} is empty`;
+  }
+  return null;
 }
 
 /** The plan for a file, by what the file begins with. */
@@ -112,6 +132,8 @@ export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Prom
   const startFromFile = plan.start !== null;
   const start = plan.start ?? opts.start ?? (opts.placeholderStart ? "1900-01-01T00:00:00.000" : null);
   if (start === null) throw new Error(`${opts.name} does not say when it was recorded, and NWB requires a start time. Give it with --start YYYY-MM-DDTHH:MM:SS.`);
+  const refused = refusePerson(opts, plan.electrodes.map((e) => e.name));
+  if (refused) throw new Error(refused);
   const segments = plan.series.map((s) => s.segment);
   const ranges = residualRanges(bytes.byteLength, segments);
   const map: ByteMap = {
@@ -165,6 +187,17 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
     `To rebuild the original: ${TOOL} restore THIS.nwb`,
   ].join("\n"));
 
+  const subject = opts.subject ?? {};
+  if (Object.values(subject).some((v) => v !== undefined)) {
+    const g = general.create_group("subject");
+    typed(g, "Subject");
+    g.create_attribute("description", "As given by whoever converted the file; the recording holds none of it.");
+    if (subject.id !== undefined) text(g, "subject_id", subject.id);
+    if (subject.species !== undefined) text(g, "species", subject.species);
+    if (subject.sex !== undefined) text(g, "sex", subject.sex);
+    if (subject.age !== undefined) text(g, "age", subject.age);
+  }
+
   const device = (f.get("general/devices") as Group).create_group("amplifier");
   typed(device, "Device");
   device.create_attribute("description", plan.deviceDescription);
@@ -173,6 +206,7 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
     const e = ephys.create_group(el.name);
     typed(e, "IntracellularElectrode");
     text(e, "description", el.description);
+    if (opts.cellIds?.[el.name] !== undefined) text(e, "cell_id", opts.cellIds[el.name]);
     e.create_soft_link("/general/devices/amplifier", "device");
   }
 

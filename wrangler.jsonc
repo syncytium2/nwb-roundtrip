@@ -1,0 +1,17 @@
+{
+  // Cloudflare Workers, assets only: no server script, Cloudflare serves ./site, which is the page and nothing else.
+  // The same shape as Tony's other sites (cerebro, first_audition, gaba_excites, tonydefazio.com). Deploy with
+  // `npm run deploy`, never with a bare `wrangler deploy`: the script tests, checks and records (ADR 07c1).
+  //
+  // The custom domain is declared, not clicked: on `wrangler deploy` Cloudflare creates the DNS record and binds
+  // the hostname. Checked 2026-12-18: nwb-roundtrip.tonydefazio.com resolved to nothing, so the first deploy creates
+  // the record and takes none over. If that ever stops being true, look before deploying.
+  "routes": [{ "pattern": "nwb-roundtrip.tonydefazio.com", "custom_domain": true }],
+  "name": "nwb-roundtrip",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./site"
+  }
+}

@@ -1,0 +1,13 @@
+# Response headers for the page on Cloudflare.
+#
+# `no-transform` stops Cloudflare from adding its analytics script at the edge, which it did to another of Tony's
+# sites without being asked. The page's Content Security Policy would refuse such a script anyway.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

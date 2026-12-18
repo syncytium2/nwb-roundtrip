@@ -73,10 +73,12 @@ const workerVersion = (out.match(/Current Version ID: ([0-9a-f-]+)/) || [])[1] ?
 step("Verify");
 // A new hostname looked up before the deploy stays in this computer's DNS cache as "no such name" for a while
 // (first_audition's first deploy, 2026-12-05). After a few tries, ask Cloudflare's resolver and pin curl to its answer.
+let pinned = null;
 function viaCloudflareDns(url) {
   const host = new URL(url).hostname;
   try {
     const ip = sh(`dig +short @1.1.1.1 ${host}`).split("\n").find((l) => /^\d+\.\d+\.\d+\.\d+$/.test(l));
+    if (ip) pinned = `${host}:${ip}`;
     return ip ? `--resolve ${host}:443:${ip}` : null;
   } catch { return null; }
 }
@@ -97,7 +99,7 @@ async function verify(url) {
 for (const url of [WORKERS_URL, CUSTOM_URL]) console.log(`  ${url} serves this page, byte for byte${await verify(url)}`);
 let liveCheck = "the live address opened in a browser, dark, light and at a phone's width, with no console error and no request elsewhere";
 try {
-  run(`node scripts/site-check.mjs out/site-check-live ${CUSTOM_URL}/`);
+  execSync(`node scripts/site-check.mjs out/site-check-live ${CUSTOM_URL}/`, { stdio: "inherit", env: pinned ? { ...process.env, NWB_ROUNDTRIP_PIN: pinned } : process.env });
 } catch {
   // The upload is done and both addresses serve it; a stale DNS cache here can still keep the browser from the new name.
   liveCheck = "THE BROWSER CHECK OF THE LIVE ADDRESS FAILED on the deploying computer: run `node scripts/site-check.mjs OUT " + CUSTOM_URL + "/`";

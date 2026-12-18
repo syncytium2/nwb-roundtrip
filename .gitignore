@@ -4,3 +4,4 @@ out/
 .venv/
 data/
 __pycache__
+*.tsbuildinfo

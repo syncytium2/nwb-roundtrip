@@ -56,3 +56,7 @@ Nothing is decided here for ABF: no bridge field has been found in either ABF ve
   2.2186e-7 S = 4.2815 megohms, stored 4,281,465 ohms). So in current clamp as in voltage clamp the stored value is
   the fraction of the series resistance, and the bridge written is 95 percent of it. This agrees with the assumption
   and does not settle it: the value has still not been compared with a setting a person wrote down.
+- 2026-12-18, later. Tony DeFazio, asked whether 95 percent matches what he set for bridge compensation in March
+  2020: "yes". He made those recordings. This is his memory of the setting, not a note written at the time. The
+  reading is confirmed on one rig (EPC 10, PatchMaster v2x90.1). From version 0.6.1 the sentence in each file says
+  so, and still says that HEKA does not state it and that no other amplifier or PatchMaster version has been checked.

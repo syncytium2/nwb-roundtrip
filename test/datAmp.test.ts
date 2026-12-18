@@ -194,6 +194,7 @@ describe("the NWB fields", () => {
     expect(byName("VoltageClampSeries", { rsOn: 1, rsValue: 8.4e6 }).bridge_balance).toBeUndefined();
     // the Device's description carries the assumption too
     expect(BRIDGE_ASSUMPTION).toContain("not stated by HEKA");
+    expect(BRIDGE_ASSUMPTION).toContain("Confirmed on one rig");
   });
 
   it("current clamp: C-fast is the capacitance compensation when the state says it is on, and is left out when not", () => {

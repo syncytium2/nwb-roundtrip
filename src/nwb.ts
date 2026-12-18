@@ -23,7 +23,7 @@ import { pairRows, type Pair, type PairRow } from "./pairing.ts";
 import type { Companion, Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.6.0";
+export const VERSION = "0.6.1";
 const NDX = "ndx-roundtrip";
 const REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 const ORIGINAL = "general/original_file";

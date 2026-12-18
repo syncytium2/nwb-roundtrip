@@ -1,6 +1,6 @@
 # How nwb-roundtrip is validated
 
-nwb-roundtrip 0.6.0, 2026-12-18. This page says what has been checked, how, by whom, and what has not.
+nwb-roundtrip 0.6.1, 2026-12-18. This page says what has been checked, how, by whom, and what has not.
 
 ## The claim
 
@@ -135,8 +135,9 @@ convenience, which is the tool's reading of the file and can be wrong:
 - **Amplifier settings in NWB's fields** (gain, capacitance and series-resistance compensation, bias current).
   Decoded from HEKA's published layouts. Where a meaning is the tool's assumption, the file says so beside the value;
   the bridge balance in current clamp is one. In the PNA recordings of 2020, 890 current-clamp series store a bridge
-  that is not 0 (4.0 to 13.9 megohms), each 95 percent of the series resistance stored beside it, which is what the
-  assumption predicts. It has still not been compared with a setting a person wrote down.
+  that is not 0 (4.0 to 13.9 megohms), each 95 percent of the series resistance stored beside it, and the
+  experimenter confirms 95 percent was the bridge setting (from memory, not a written note). That confirms the reading on
+  one rig (EPC 10, PatchMaster v2x90.1); it is not checked on another amplifier or version.
 - **Time zone.** Recordings store a clock time with no zone. The person converting must give one; the file records
   what they gave. A wrong answer gives wrong absolute times and leaves the round trip untouched.
 - **Which stimulus goes with which response.** Written only as the person converting states it. Not checked against

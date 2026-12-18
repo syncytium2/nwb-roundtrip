@@ -6,3 +6,4 @@
 - [The questions open on 2026-12-18 are settled as recommended](2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md) — Accepted, 2026-12-18
 - [A batch is scanned first and nothing is converted until every flag has the person's fix](2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md) — Accepted, 2026-12-18
 - [A stimulus is paired with a response only on the word of the person converting](2026-12-18-5069-a-stimulus-is-paired-with-a-response-only-on-the-word-of-the.md) — Accepted, 2026-12-18
+- [In current clamp PatchMaster's sRsValue is written as NWB's bridge_balance, as a stated assumption](2026-12-18-49a8-in-current-clamp-patchmaster-s-srsvalue-is-written-as-nwb-s.md) — Accepted, 2026-12-18

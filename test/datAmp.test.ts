@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { bufferSource } from "../src/bytes.ts";
-import { readable, standardFields } from "../src/datAmp.ts";
+import { BRIDGE_ASSUMPTION, readable, standardFields } from "../src/datAmp.ts";
 import { openHeka } from "../src/heka.ts";
 import { AMPLIFIER_STATE_SIZE, Am, Se, parseAmpTree, parseAmplifierState, parseTraceAmplifier, stateFor, stateIsValid, type TraceAmplifier } from "../src/hekaAmp.ts";
 import { parseTree, serializeTree, type TreeNode } from "../src/hekaTree.ts";
@@ -16,7 +16,7 @@ const FIXTURE = join(import.meta.dirname, "..", "fixtures", "simulated-lp.dat");
 const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-amp-test-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-interface Made { mode?: number; gain?: number; rsOn?: number; rsFraction?: number; gSeries?: number; lj?: number; vp?: number; iHold?: number; kind?: number; cccFastOn?: number }
+interface Made { mode?: number; gain?: number; rsOn?: number; rsFraction?: number; rsValue?: number; gSeries?: number; lj?: number; vp?: number; iHold?: number; kind?: number; cccFastOn?: number }
 
 function madeState(o: Made = {}, le = true): Uint8Array {
   const b = new Uint8Array(AMPLIFIER_STATE_SIZE);
@@ -24,6 +24,7 @@ function madeState(o: Made = {}, le = true): Uint8Array {
   b.set(new TextEncoder().encode("EPC_v9"), 0);
   v.setFloat64(8, o.gain ?? 2e9, le); // sCurrentGain
   v.setFloat64(16, 2900, le); // sF2Bandwidth
+  v.setFloat64(32, o.rsValue ?? 0, le); // sRsValue
   v.setFloat64(40, o.rsFraction ?? 0, le); // sRsFraction
   v.setFloat64(56, 3e-12, le); // sCFastAmp1
   v.setFloat64(64, 2e-12, le); // sCFastAmp2
@@ -172,13 +173,32 @@ describe("the NWB fields", () => {
 
   it("current clamp: the bias current, and nothing the file does not name", () => {
     const f = byName("CurrentClampSeries", { mode: 2, iHold: -2e-11 });
-    expect(Object.keys(f)).toEqual(["bias_current"]);
+    expect(Object.keys(f)).toEqual(["bias_current", "bridge_balance"]);
     expect(f.bias_current.value).toBe(-2e-11);
+  });
+
+  it("current clamp: the bridge is sRsValue as stored when sRsOn is set, 0 when it is not, and says it is an assumption", () => {
+    // the value is not multiplied by the fraction again
+    const on = byName("CurrentClampSeries", { mode: 2, rsOn: 1, rsValue: 8.4e6, rsFraction: 0.84 }).bridge_balance;
+    expect(on.value).toBe(8.4e6);
+    expect(on.unit).toBe("ohms");
+    expect(on.from).toContain("ASSUMED");
+    // the dial is not written as a bridge in use
+    const off = byName("CurrentClampSeries", { mode: 2, rsOn: 0, rsValue: 8.4e6, rsFraction: 0.84 }).bridge_balance;
+    expect(off.value).toBe(0);
+    expect(off.from).toContain("ASSUMED");
+    // a stored value that is no resistance gives no field
+    expect(byName("CurrentClampSeries", { mode: 2, rsOn: 1, rsValue: -1 }).bridge_balance).toBeUndefined();
+    expect(byName("CurrentClampSeries", { mode: 2, rsOn: 1, rsValue: NaN }).bridge_balance).toBeUndefined();
+    // never in voltage clamp
+    expect(byName("VoltageClampSeries", { rsOn: 1, rsValue: 8.4e6 }).bridge_balance).toBeUndefined();
+    // the Device's description carries the assumption too
+    expect(BRIDGE_ASSUMPTION).toContain("not stated by HEKA");
   });
 
   it("current clamp: C-fast is the capacitance compensation when the state says it is on, and is left out when not", () => {
     const on = byName("CurrentClampSeries", { mode: 2, iHold: 0, cccFastOn: 1 });
-    expect(Object.keys(on)).toEqual(["bias_current", "capacitance_compensation"]);
+    expect(Object.keys(on)).toEqual(["bias_current", "capacitance_compensation", "bridge_balance"]);
     expect(on.capacitance_compensation.value).toBeCloseTo(5e-12, 24);
     expect(on.capacitance_compensation.unit).toBe("farads");
     expect(byName("CurrentClampSeries", { mode: 2, iHold: 0, cccFastOn: 0 }).capacitance_compensation).toBeUndefined();

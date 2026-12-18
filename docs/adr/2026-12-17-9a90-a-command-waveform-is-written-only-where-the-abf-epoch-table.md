@@ -1,8 +1,8 @@
 # ADR 2026-12-17-9a90: A command waveform is written only where the ABF epoch table alone decides every sample
 
-Status: Proposed, 2026-12-17
+Status: Accepted, 2026-12-18
 
-Implemented in version 0.2.0 as written here, while Tony was away from the work; his to accept or change.
+Implemented in version 0.2.0 while Tony was away from the work; accepted by him on 2026-12-18 ([the decision](2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md)).
 
 ## Context
 

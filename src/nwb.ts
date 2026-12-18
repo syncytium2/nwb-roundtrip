@@ -22,7 +22,7 @@ import { datSeries, planDat } from "./dat.ts";
 import type { Companion, Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 const NDX = "ndx-roundtrip";
 const ORIGINAL = "general/original_file";
 // what the first versions wrote, still read
@@ -96,6 +96,8 @@ export interface Options {
   name: string;
   /** The acquisition computer's offset from UTC, e.g. "-05:00". No format here holds one; without it the NWB times carry none. */
   utcOffset?: string;
+  /** The place the offset was worked out from, when the person gave a place and not an offset; for the notes only. */
+  timeZone?: string;
   /** When the recording began, "YYYY-MM-DDTHH:MM:SS", for a file that does not say. Never used when the file says. */
   start?: string;
   /** Only for a round-trip check whose NWB file is thrown away: write a file that gives no date with a placeholder. */
@@ -206,7 +208,7 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
     ...(plan.notes ?? []),
     `Samples are stored as the file held them; data * conversion + offset gives SI units. Nothing was filtered, resampled or rescaled.`,
     startFromFile
-      ? `Times are the acquisition computer's clock${opts.utcOffset ? `, taken as UTC${opts.utcOffset} on the word of whoever converted the file` : "; the file records no time zone and none was given"}.`
+      ? `Times are the acquisition computer's clock${opts.utcOffset ? `, taken as UTC${opts.utcOffset} on the word of whoever converted the file${opts.timeZone ? ` (who gave the place, ${opts.timeZone}; the offset is that place's on the recording's date)` : ""}` : "; the file records no time zone and none was given"}.`
       : opts.start
         ? `The file does not say when it was recorded. The start time, ${when}, is the word of whoever converted the file.`
         : `The file does not say when it was recorded, and no start time was given: the start time in this file is a placeholder and means nothing.`,

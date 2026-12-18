@@ -61,6 +61,10 @@ version changes. Only public and simulated files go in it; never a recording of 
 ## Commands
 
 - `npm test`, `npx tsc --noEmit`.
+- `node src/cli.ts scan FILE... [-o FIXES.json]`: what each file needs from a person before it can be converted (its
+  flags, with the options) and what this version leaves out. `convert` runs the same scan and converts nothing while
+  a flag has no fix (`src/batch.ts`; the rule: `docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md`).
+  A new thing a file needs from a person is a new flag there, never a default.
 - `cd python && python3 -m unittest test_wrapper`: the Python wrapper on the fixture. Run it after changing what the
   command prints or takes: the wrapper reads the SHA-256 and the restored path from the command's lines.
 - `node src/cli.ts verify FILE...`: round trip each file (`.dat`, `.abf`), keep nothing. `describe FILE...`: what convert would write.

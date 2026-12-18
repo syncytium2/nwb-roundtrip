@@ -31,6 +31,15 @@ class Wrapper(unittest.TestCase):
             self.assertFalse((Path(d) / "y.out").exists())
             with self.assertRaisesRegex(rt.RoundtripError, "-05:00"):
                 rt.convert(FIXTURE, Path(d) / "z.out", utc_offset="EST")
+            with self.assertRaisesRegex(rt.RoundtripError, "one of them"):
+                rt.convert(FIXTURE, Path(d) / "z.out")
+
+    def test_scan_flags_the_time_zone_and_a_zone_settles_it(self):
+        self.assertRegex(rt.scan(FIXTURE), r"FLAG +no-time-zone")
+        self.assertRegex(rt.scan(FIXTURE, time_zone="America/New_York"), r"ready: .*UTC-05:00 \(America/New_York on that date\)")
+        with tempfile.TemporaryDirectory() as d:
+            made = rt.convert(FIXTURE, Path(d) / "t.out", time_zone="America/New_York")
+            self.assertIn("times as UTC-05:00, as you chose (America/New_York on that date)", made.report)
 
     def test_verify_and_describe(self):
         self.assertIn("1 of 1 identical", rt.verify(FIXTURE))

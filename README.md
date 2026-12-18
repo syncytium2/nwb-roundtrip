@@ -7,8 +7,16 @@ Lossless conversion of patch-clamp recordings to [NWB](https://www.nwb.org). Los
 The NWB file records the original's SHA-256, and `convert` rebuilds the original from the file it has just written
 and compares before it reports success. A conversion that cannot be reversed exactly is an error, not a warning.
 
-**State, 2026-12-17: an early version, not yet public.** PatchMaster bundles (`.dat`) and Axon `.abf` files
-(ABF 1 and ABF 2) round-trip. See "What is and is not done" below before relying on it.
+**State, 2026-12-18: version 0, an early version, not yet public.** PatchMaster recordings (`.dat`, and the
+separate files a crash leaves) and Axon `.abf` files (ABF 1 and ABF 2) round-trip. See "What is and is not done"
+below before relying on it.
+
+**What version 0 does not give you for ABF files.** Every ABF file tried comes back byte for byte: the round trip
+works. The command waveform in the NWB file is a bonus on top of that, and version 0 makes it for step protocols
+only. For a protocol with a ramp, a pulse train or any other kind of epoch, the NWB file holds the epoch table as
+Clampex stored it and **no command waveform**; `scan` and `convert` say so for each such output, with the reason.
+No command is paired with the response it drove. Nothing is lost by this: the protocol is in the file and comes back
+with it ([the decision](docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md)).
 
 ## Why
 
@@ -86,7 +94,9 @@ Needs Node 24 or later.
 ```
 npm install
 node src/cli.ts convert RECORDING.dat --utc-offset -05:00     # writes RECORDING.nwb, checks the round trip
-node src/cli.ts convert RECORDING.abf --utc-offset -05:00     # the same for Axon files, ABF 1 or ABF 2
+node src/cli.ts convert RECORDING.abf --time-zone America/New_York   # Axon files, ABF 1 or ABF 2; the offset from the place and date
+node src/cli.ts scan *.dat *.abf -o FIXES.json                # what each file needs from you first, with the choices
+node src/cli.ts convert *.dat *.abf --out-dir NWB --fixes FIXES.json   # a batch: nothing is converted until every flag has a fix
 node src/cli.ts describe *.abf                                # what convert would write, and what the file leaves unsaid
 node src/cli.ts restore RECORDING.nwb -o COPY.dat             # the original, byte for byte
 node src/cli.ts convert CRASHED.dat --utc-offset -05:00       # a recording PatchMaster did not finish: takes CRASHED.pul, .pgf, .amp ... beside it
@@ -95,8 +105,22 @@ node src/cli.ts verify *.dat *.abf                            # round trip each 
 node src/cli.ts --version
 ```
 
-`--utc-offset` is required by `convert`: PatchMaster and ABF store the acquisition computer's clock with no time zone,
-NWB requires one, and this tool does not guess. A file that holds no date at all (some old ABF files) is refused
+**The time zone is yours to give.** PatchMaster and ABF store the acquisition computer's clock with no time zone,
+NWB requires one, and this tool does not guess. Run `convert` without one and it converts nothing, says so, and lists
+the choices: `--utc-offset -05:00` (the offset itself), or `--time-zone America/New_York` (the place: the offset is
+worked out for each recording's date, daylight saving included; a clock time the place showed twice, or never, is
+refused and wants the offset). It also says what this computer's own zone would give, and uses that only if you
+choose it.
+
+**A batch is scanned first.** `convert FILE... --out-dir FOLDER` looks at every file before it converts any. Whatever
+a file needs from you is a flag: no time zone (every file), no date (some old ABF files), a file that cannot be
+converted, an output that already exists. Nothing is converted until each flag of each file has your choice: one
+choice for every file on the command line, or per file in a fixes file (`scan FILE... -o FIXES.json` writes it with
+the options; fill in each `"fix"`, then `convert FILE... --fixes FIXES.json`). Leaving a file out is a choice you
+make (`"skip"`), never something the batch does on its own. What version 0 leaves out of the NWB file (a command
+waveform for a ramp, say) is listed per file as "as it is" and needs no choice.
+
+A A file that holds no date at all (some old ABF files) is refused
 until `--start YYYY-MM-DDTHH:MM:SS` gives one; `--start` is never used for a file that has its own.
 
 No recording says which animal or cell it came from, and DANDI asks for both. `convert` takes them as given:
@@ -145,7 +169,7 @@ samples are. `restore_check.py` compares each part with the file of the same nam
 | NWB Inspector 0.7.2 | One critical finding on the fixture's file: no `Subject`. One best-practice violation: no `cell_id`. The rest are suggestions (experimenter, institution ...). None of these is in a PatchMaster file. The same on one ABF 1 file's |
 | DANDI's validator (`dandi validate`, dandi 0.82.0) | Run on the fixture's file and one ABF 2 file's (version 0.2.0), outside a Dandiset: two findings each, both about information a recording does not hold: no `Subject`, and no `cell_id` on the electrode. Version 0.3.0: with `--subject-id`, `--species`, `--sex`, `--age` and `--cell-id` given, the file made from one real PatchMaster recording draws no finding but "not inside a Dandiset" |
 | In a browser | Not done; the code runs under Node only so far |
-| Python wrapper | `python/nwb_roundtrip` (0.1.0): `convert`, `restore`, `verify`, `describe` and `version` from Python, each running the command, so the files are the command's. Standard library only; needs Node 24. Tested on the simulated fixture. Not on PyPI, and Node is not bundled |
+| Python wrapper | `python/nwb_roundtrip` (0.2.0): `convert`, `scan`, `restore`, `verify`, `describe` and `version` from Python, each running the command, so the files are the command's. Standard library only; needs Node 24. Tested on the simulated fixture. Not on PyPI, and Node is not bundled |
 | Files larger than about 2 GB | Not tried; the file is read into memory whole |
 
 ## Where the readers come from

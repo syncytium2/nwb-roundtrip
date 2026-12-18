@@ -3,7 +3,7 @@
 // A flag is something the recording does not hold and NWB needs (a time zone, a date), or something that stops the
 // conversion (a file that cannot be read, an output that exists). Each flag lists its options; one must be chosen for
 // each, on the command line or in a fixes file, before anything is written. Nothing is chosen for the person.
-// docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md and its amendment.
+// docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md
 
 export type FlagKind = "no-time-zone" | "no-date" | "cannot-convert" | "output-exists";
 
@@ -201,19 +201,26 @@ export function resolve(s: Scanned): Resolved | { unsettled: string[] } {
   return { skip: false, out, utcOffset, timeZone, start };
 }
 
-/** The scan as a person reads it: each file, what is flagged, the choices, and what is accepted as it is. */
+/**
+ * The scan as a person reads it: each file, what is flagged, the choices, and what is accepted as it is. A kind of
+ * flag is explained in full the first time it appears; after that only what differs for the file is repeated.
+ */
 export function report(scanned: Scanned[]): string {
   const lines: string[] = [];
+  const explained = new Set<FlagKind>();
   for (const s of scanned) {
     const r = resolve(s);
     lines.push(`${s.file}`);
     if ("unsettled" in r) {
       for (const g of s.flags) {
         const settled = g.fix !== null && !r.unsettled.some((u) => u.startsWith(g.flag + ":"));
-        lines.push(`  ${settled ? "settled" : "FLAG   "} ${g.flag}: ${g.says}${settled ? ` Chosen: ${JSON.stringify(g.fix)}` : ""}`);
+        lines.push(`  ${settled ? "settled" : "FLAG   "} ${g.flag}: ${settled || !explained.has(g.flag) || g.flag === "output-exists" || g.flag === "cannot-convert" ? g.says : ""}${settled ? ` Chosen: ${JSON.stringify(g.fix)}` : ""}`);
         if (!settled) {
           for (const u of r.unsettled.filter((u) => u.startsWith(g.flag + ":") && !u.endsWith(g.says))) lines.push(`      ${u.slice(g.flag.length + 2)}`);
-          for (const o of g.options) lines.push(`      - ${o}`);
+          const first = !explained.has(g.flag);
+          explained.add(g.flag);
+          if (!first) lines.push(`      the choices are as for the first file with this flag`);
+          for (const o of g.options) if (first || o.startsWith("this computer")) lines.push(`      - ${o}`);
         }
       }
     } else if (r.skip) lines.push(`  left out: ${r.why}`);

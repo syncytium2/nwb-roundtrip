@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // nwb-roundtrip: PatchMaster .dat and Axon .abf to NWB and back, byte for byte.
 //
-//   nwb-roundtrip convert FILE [-o OUT.nwb] --utc-offset -05:00 [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
+//   nwb-roundtrip convert FILE [-o OUT.nwb] (--utc-offset -05:00 | --time-zone America/New_York) [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
+//   nwb-roundtrip convert FILE... [--out-dir FOLDER] [--utc-offset .. | --time-zone ..] [--fixes FIXES.json]     a batch: scanned first
+//   nwb-roundtrip scan FILE... [-o FIXES.json]     what each file needs from you before it can be converted, and the choices
 //       [--subject-id ID] [--species "Mus musculus"] [--sex M|F|U|O] [--age P60D] [--cell-id ID | --cell-id ELECTRODE=ID ...]
 //   nwb-roundtrip restore FILE.nwb [-o OUT]
 //   nwb-roundtrip describe FILE...      what convert would write: the series, their types and units, and what the file leaves unsaid
@@ -13,8 +15,9 @@
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { residualRanges } from "./byteMap.ts";
+import { isTimeZone, report as scanReport, resolve as settle, scan, type FileFacts, type Scanned } from "./batch.ts";
 import { companionsBeside } from "./companions.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
 
@@ -24,7 +27,12 @@ const flag = (name: string) => {
   return i < 0 ? undefined : args.splice(i, 2)[1];
 };
 const USAGE = `usage:
-  ${TOOL} convert FILE [-o OUT.nwb] --utc-offset -05:00 [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
+  ${TOOL} convert FILE [-o OUT.nwb] (--utc-offset -05:00 | --time-zone America/New_York)
+      [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
+  ${TOOL} convert FILE... [--out-dir FOLDER] [--utc-offset .. | --time-zone ..] [--fixes FIXES.json]
+      a batch: every file is scanned first, and nothing is converted until each flag has your choice
+  ${TOOL} scan FILE... [-o FIXES.json]
+      what each file needs from you (a time zone always; a date, or a choice, for some), with the options
       [--subject-id ID] [--species "Mus musculus"] [--sex M|F|U|O] [--age P60D]
       [--cell-id ID | --cell-id ELECTRODE=ID ...]     written as given; left out when not given
   ${TOOL} restore FILE.nwb [-o OUT]
@@ -40,6 +48,13 @@ if (args.includes("--version")) {
 }
 const out = flag("-o");
 const utcOffset = flag("--utc-offset");
+const timeZone = flag("--time-zone");
+const fixesFile = flag("--fixes");
+const outDir = flag("--out-dir");
+const fail = (message: string): never => {
+  console.error(`${TOOL}: ${message}`);
+  process.exit(2);
+};
 const start = flag("--start");
 const report = flag("--report");
 const gzip = Number(flag("--gzip") ?? 4);
@@ -51,11 +66,13 @@ if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
   console.error(`--utc-offset wants the form -05:00, not "${utcOffset}"`);
   process.exit(2);
 }
+if (utcOffset !== undefined && timeZone !== undefined) fail("give --utc-offset or --time-zone, not both");
+if (timeZone !== undefined && !isTimeZone(timeZone)) fail(`--time-zone wants a name such as America/New_York, not "${timeZone}"`);
 if (start !== undefined && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/.test(start)) {
   console.error(`--start wants the form 2021-06-29T14:03:00, not "${start}"`);
   process.exit(2);
 }
-if (!command || files.length === 0 || !["convert", "restore", "verify", "describe"].includes(command) || !(gzip >= 0 && gzip <= 9)) {
+if (!command || files.length === 0 || !["convert", "scan", "restore", "verify", "describe"].includes(command) || !(gzip >= 0 && gzip <= 9)) {
   console.error(USAGE);
   process.exit(2);
 }
@@ -88,51 +105,127 @@ if (command === "describe") {
     }
   }
   process.exit(failed ? 1 : 0);
-} else if (command === "convert") {
-  const [file] = files;
-  if (utcOffset === undefined) {
-    // NWB requires a time zone and PatchMaster stores none: it is asked for, never guessed
-    console.error(`${TOOL}: say where the recording was made with --utc-offset, e.g. --utc-offset -05:00.\nNeither PatchMaster nor ABF stores a time zone with the acquisition computer's clock, and an NWB file without one is not valid.`);
+} else if (command === "convert" || command === "scan") {
+  // Every file is looked at before any is converted. What a file needs from a person (a time zone, a date, a choice
+  // about a file that cannot be converted or an output that exists) is a flag; each flag needs a fix, from the command
+  // line or the fixes file, and until every one has its fix nothing is written.
+  const batch = files.length > 1;
+  if (command === "convert" && batch && out !== undefined) fail("-o names one NWB file; for several recordings use --out-dir FOLDER");
+  if (batch && start !== undefined) fail("--start is one recording's; for several, give each its start in the fixes file (scan FILE... -o FIXES.json)");
+  if (batch && cellIdArgs.length) fail("--cell-id is one recording's; convert the recordings of different cells one at a time");
+  let fixes: Scanned[] | undefined;
+  if (fixesFile !== undefined) {
+    try {
+      fixes = (JSON.parse(readFileSync(fixesFile, "utf8")) as { files: Scanned[] }).files;
+      if (!Array.isArray(fixes)) throw new Error("no \"files\" list");
+    } catch (e) {
+      fail(`${fixesFile} is not a fixes file: ${(e as Error).message}`);
+    }
+  }
+  const accepted = (plan: Awaited<ReturnType<typeof planOf>>): string[] => {
+    const said: string[] = [];
+    try {
+      const outputs = JSON.parse((plan.stimulusNotes ?? "").replace(/^[^\n]*\n/, "")) as { output: string; name: string; commandSeries: string }[];
+      for (const o of outputs) if (o.commandSeries.startsWith("none: ")) said.push(`${o.output} "${o.name}": the NWB file has the epoch table and no command waveform (${o.commandSeries.slice(6)})`);
+    } catch { /* no table of outputs: nothing to say */ }
+    return said;
+  };
+  const facts: FileFacts[] = [];
+  for (const file of files) {
+    const nwb = command === "convert" && !batch && out !== undefined ? out
+      : join(outDir ?? dirname(file), basename(file).replace(/\.(dat|abf)$/i, "") + ".nwb");
+    const fact: FileFacts = { file: resolve(file), out: resolve(nwb), outExists: existsSync(nwb), start: null, acceptedAsIs: [] };
+    try {
+      const bytes = new Uint8Array(readFileSync(file));
+      const plan = await planOf(bytes, companionsBeside(file, bytes).companions);
+      residualRanges(bytes.byteLength, plan.series.map((s) => s.segment));
+      fact.start = plan.start;
+      fact.acceptedAsIs = accepted(plan);
+    } catch (e) {
+      fact.error = (e as Error).message;
+    }
+    facts.push(fact);
+  }
+  const scanned = scan(facts, { utcOffset, timeZone, start }, fixes);
+  const resolved = scanned.map(settle);
+  const open = resolved.filter((r) => "unsettled" in r).length;
+  if (command === "scan") {
+    console.log(`${TOOL} ${VERSION} scan: ${files.length} file(s), ${open} with a flag that has no fix`);
+    console.log(scanReport(scanned));
+    if (out !== undefined) {
+      if (existsSync(out)) fail(`${out} exists; it is not replaced.`);
+      writeFileSync(out, JSON.stringify({
+        tool: TOOL, version: VERSION, made: new Date().toISOString(),
+        how: "For each flag, replace \"fix\": null with one of its options, then: " + TOOL + " convert FILE... --fixes THIS.json. A choice for every file can be given on the command line instead (--utc-offset, --time-zone).",
+        files: scanned,
+      }, null, 2) + "\n");
+      console.log(`fixes file to fill in: ${out}`);
+    }
+    process.exit(open ? 1 : 0);
+  }
+  if (open) {
+    console.error(`${TOOL} ${VERSION}: nothing was converted. ${open} of ${files.length} file(s) ${open === 1 ? "has a flag that needs" : "have flags that need"} your choice first.`);
+    console.error(scanReport(scanned));
+    console.error(batch
+      ? `Choose for every file on the command line (--utc-offset -05:00, or --time-zone America/New_York), or for each file: ${TOOL} scan FILE... -o FIXES.json, fill it in, then ${TOOL} convert FILE... --fixes FIXES.json`
+      : facts[0].error !== undefined ? "" : `Choose on the command line: --utc-offset -05:00, or --time-zone America/New_York${facts[0].start === null && !facts[0].error ? ", and --start YYYY-MM-DDTHH:MM:SS" : ""}${facts[0].outExists ? ", and -o OTHER.nwb" : ""}.`);
     process.exit(2);
   }
-  const to = out ?? file.replace(/\.(dat|abf)$/i, "") + ".nwb";
-  if (existsSync(to)) {
-    console.error(`${to} exists; it is not replaced. Name another with -o.`);
-    process.exit(1);
-  }
-  const bytes = new Uint8Array(readFileSync(file));
-  try {
-    const beside = companionsBeside(file, bytes);
-    // a cell ID belongs to an electrode: bare when the file has one, ELECTRODE=ID when it has several
-    let cellIds: Record<string, string> | undefined;
-    if (cellIdArgs.length) {
-      const electrodes = (await planOf(bytes, beside.companions)).electrodes.map((e) => e.name);
-      cellIds = {};
-      for (const a of cellIdArgs) {
-        const eq = a.indexOf("=");
-        const named = eq > 0 && electrodes.includes(a.slice(0, eq));
-        if (named) cellIds[a.slice(0, eq)] = a.slice(eq + 1);
-        else if (electrodes.length === 1) cellIds[electrodes[0]] = a;
-        else throw new Error(`this file has ${electrodes.length} electrodes (${electrodes.join(", ")}); say which cell is whose: --cell-id ${electrodes[0]}=ID`);
-      }
+  if (outDir !== undefined) mkdirSync(outDir, { recursive: true });
+  let failed = 0, done = 0, skipped = 0;
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i], r = resolved[i];
+    if ("unsettled" in r) continue;
+    if (r.skip) {
+      skipped++;
+      console.log(`${file}: ${r.why}`);
+      continue;
     }
-    const r = await toNwb(bytes, to, { name: basename(file), utcOffset, start, gzip, subject, cellIds, companions: beside.companions });
-    console.log(`${TOOL} ${VERSION}: ${file} -> ${to}`);
-    if (r.companions.length) console.log(`  a recording PatchMaster did not finish: ${r.companions.length} file(s) beside the .dat are in the NWB file whole`);
-    for (const n of beside.notTaken) console.log(`  not taken (not a part of a PatchMaster recording): ${n}`);
-    if (!r.startFromFile) console.log(`  the file does not say when it was recorded; start time ${r.start} as given`);
-    else if (start !== undefined) console.log(`  --start was not used: the file says it began ${r.start}`);
-    console.log(`  ${r.series} series, ${r.samples} samples; ${r.residualBytes} bytes of headers and the rest kept verbatim`);
-    const given = [subject.id && "subject ID", subject.species && "species", subject.sex && "sex", subject.age && "age", cellIds && "cell ID"].filter(Boolean);
-    console.log(given.length ? `  written as given: ${given.join(", ")}` : `  no subject or cell ID given: none is written (DANDI asks for both)`);
-    console.log(`  original ${mb(bytes.byteLength)}, NWB ${mb(r.nwbBytes)}`);
-    console.log(`  rebuilt from the NWB and compared: identical, SHA-256 ${r.rebuiltSha256}`);
-    for (const c of r.companions) console.log(`  ${c.name}: ${c.size} bytes, rebuilt from the NWB and compared: identical, SHA-256 ${c.sha256}`);
-  } catch (e) {
-    rmSync(to, { force: true });
-    console.error(`${TOOL}: ${(e as Error).message}`);
-    process.exit(1);
+    const to = r.out;
+    if (existsSync(to)) {
+      failed++;
+      console.error(`${to} exists; it is not replaced.`);
+      continue;
+    }
+    const bytes = new Uint8Array(readFileSync(file));
+    try {
+      const beside = companionsBeside(file, bytes);
+      // a cell ID belongs to an electrode: bare when the file has one, ELECTRODE=ID when it has several
+      let cellIds: Record<string, string> | undefined;
+      if (cellIdArgs.length) {
+        const electrodes = (await planOf(bytes, beside.companions)).electrodes.map((e) => e.name);
+        cellIds = {};
+        for (const a of cellIdArgs) {
+          const eq = a.indexOf("=");
+          const named = eq > 0 && electrodes.includes(a.slice(0, eq));
+          if (named) cellIds[a.slice(0, eq)] = a.slice(eq + 1);
+          else if (electrodes.length === 1) cellIds[electrodes[0]] = a;
+          else throw new Error(`this file has ${electrodes.length} electrodes (${electrodes.join(", ")}); say which cell is whose: --cell-id ${electrodes[0]}=ID`);
+        }
+      }
+      const conv = await toNwb(bytes, to, { name: basename(file), utcOffset: r.utcOffset, timeZone: r.timeZone, start: r.start, gzip, subject, cellIds, companions: beside.companions });
+      console.log(`${TOOL} ${VERSION}: ${file} -> ${to}`);
+      console.log(`  times as UTC${r.utcOffset}, as you chose${r.timeZone ? ` (${r.timeZone} on that date)` : ""}`);
+      if (conv.companions.length) console.log(`  a recording PatchMaster did not finish: ${conv.companions.length} file(s) beside the .dat are in the NWB file whole`);
+      for (const n of beside.notTaken) console.log(`  not taken (not a part of a PatchMaster recording): ${n}`);
+      if (!conv.startFromFile) console.log(`  the file does not say when it was recorded; start time ${conv.start} as given`);
+      else if (start !== undefined) console.log(`  --start was not used: the file says it began ${conv.start}`);
+      console.log(`  ${conv.series} series, ${conv.samples} samples; ${conv.residualBytes} bytes of headers and the rest kept verbatim`);
+      for (const a of scanned[i].acceptedAsIs) console.log(`  as it is: ${a}`);
+      const given = [subject.id && "subject ID", subject.species && "species", subject.sex && "sex", subject.age && "age", cellIds && "cell ID"].filter(Boolean);
+      console.log(given.length ? `  written as given: ${given.join(", ")}` : `  no subject or cell ID given: none is written (DANDI asks for both)`);
+      console.log(`  original ${mb(bytes.byteLength)}, NWB ${mb(conv.nwbBytes)}`);
+      console.log(`  rebuilt from the NWB and compared: identical, SHA-256 ${conv.rebuiltSha256}`);
+      for (const c of conv.companions) console.log(`  ${c.name}: ${c.size} bytes, rebuilt from the NWB and compared: identical, SHA-256 ${c.sha256}`);
+      done++;
+    } catch (e) {
+      rmSync(to, { force: true });
+      console.error(`${TOOL}: ${file}: ${(e as Error).message}`);
+      failed++;
+    }
   }
+  if (batch) console.log(`${done} of ${files.length} converted${skipped ? `, ${skipped} left out by choice` : ""}${failed ? `, ${failed} FAILED` : ""}`);
+  process.exit(failed ? 1 : 0);
 } else if (command === "restore") {
   const [file] = files;
   const r = await nwbToOriginal(file);

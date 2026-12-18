@@ -4,7 +4,8 @@ A thin wrapper. It runs the nwb-roundtrip command (Node 24 or later) and hands b
 no conversion itself, so a file made through it is the same file the command makes. Needs only the standard library.
 
     import nwb_roundtrip as rt
-    made = rt.convert("cell.dat", utc_offset="-05:00")      # writes cell.nwb, checked by rebuilding the original
+    made = rt.convert("cell.dat", time_zone="America/New_York")   # writes cell.nwb, checked by rebuilding the original
+    print(rt.scan("a.dat", "b.abf"))                         # what each file needs from you first, with the choices
     rt.restore(made.nwb, "copy.dat")                         # the original, byte for byte
     rt.verify("a.dat", "b.abf")                              # round trip each; nothing is kept
 
@@ -20,9 +21,9 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["RoundtripError", "Converted", "version", "convert", "restore", "verify", "describe"]
+__all__ = ["RoundtripError", "Converted", "version", "convert", "scan", "restore", "verify", "describe"]
 
-WRAPPER_VERSION = "0.1.0"
+WRAPPER_VERSION = "0.2.0"
 
 
 class RoundtripError(RuntimeError):
@@ -72,7 +73,8 @@ def convert(
     file: str | os.PathLike,
     out: str | os.PathLike | None = None,
     *,
-    utc_offset: str,
+    utc_offset: str | None = None,
+    time_zone: str | None = None,
     start: str | None = None,
     gzip: int = 4,
     subject_id: str | None = None,
@@ -84,14 +86,18 @@ def convert(
     """Convert one recording to NWB. The command rebuilds the original from the new file and compares before it
     reports success; if they differ it deletes the NWB file and this raises.
 
-    utc_offset is required, e.g. "-05:00": no recording stores a time zone and none is guessed. start
+    One of utc_offset (e.g. "-05:00") and time_zone (e.g. "America/New_York": the offset is worked out for the
+    recording's date) is required: no recording stores a time zone and none is guessed. start
     ("YYYY-MM-DDTHH:MM:SS") is only for a file that holds no date. The subject details and cell_id are written as
     given and left out when not given; cell_id is one ID for a file with one electrode, or {electrode name: ID}.
     An existing output file is never replaced.
     """
     file = Path(file)
     to = Path(out) if out is not None else file.with_suffix(".nwb")
-    args = ["convert", str(file), "-o", str(to), "--utc-offset", utc_offset, "--gzip", str(gzip)]
+    if (utc_offset is None) == (time_zone is None):
+        raise RoundtripError("give utc_offset (\"-05:00\") or time_zone (\"America/New_York\"), one of them: no recording stores a time zone and none is guessed")
+    args = ["convert", str(file), "-o", str(to), "--gzip", str(gzip)]
+    args += ["--utc-offset", utc_offset] if utc_offset is not None else ["--time-zone", time_zone]
     for flag, value in (("--start", start), ("--subject-id", subject_id), ("--species", species), ("--sex", sex), ("--age", age)):
         if value is not None:
             args += [flag, value]
@@ -105,6 +111,20 @@ def convert(
     if found is None or not to.is_file():
         raise RoundtripError(f"nwb-roundtrip did not report an identical round trip:\n{text}")
     return Converted(nwb=to, sha256=found.group(1), report=text)
+
+
+def scan(*files: str | os.PathLike, utc_offset: str | None = None, time_zone: str | None = None, fixes_out: str | os.PathLike | None = None) -> str:
+    """What each file needs from a person before it can be converted (a time zone always; a date, or a choice about a
+    file that cannot be converted, for some), with the choices, and what this version leaves out of the NWB file.
+    fixes_out writes the same as a JSON file to fill in and hand to the command's convert --fixes. Returns the text."""
+    args = ["scan", *map(str, files)]
+    for flag, value in (("--utc-offset", utc_offset), ("--time-zone", time_zone), ("-o", None if fixes_out is None else str(fixes_out))):
+        if value is not None:
+            args += [flag, value]
+    done = _run(*args, allow_failure=True)
+    if not done.stdout:
+        raise RoundtripError(done.stderr.strip())
+    return done.stdout
 
 
 def restore(nwb: str | os.PathLike, out: str | os.PathLike | None = None) -> Path:

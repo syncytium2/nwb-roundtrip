@@ -2,6 +2,7 @@
 // original file, and the words that describe the file. The writer knows nothing about PatchMaster or Axon.
 
 import type { Segment } from "./byteMap.ts";
+import type { PairingFacts } from "./pairing.ts";
 
 export type Dtype = "<h" | "<i" | "<f" | "<d";
 
@@ -89,6 +90,8 @@ export interface Plan {
   /** For /general/stimulus: what the file says of its stimulus, and what was and was not made of it. */
   stimulusNotes?: string;
   annotations?: AnnotationPlan[];
+  /** What a person may pair as stimulus and response, where the file does not say (ABF). */
+  pairing?: PairingFacts;
   /** Sentences for /general/notes: what a reader must know of this file that the series do not show. */
   notes?: string[];
   /** What the residual holds, for the note on it. */

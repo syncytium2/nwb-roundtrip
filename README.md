@@ -15,7 +15,7 @@ below before relying on it.
 works. The command waveform in the NWB file is a bonus on top of that, and version 0 makes it for step protocols
 only. For a protocol with a ramp, a pulse train or any other kind of epoch, the NWB file holds the epoch table as
 Clampex stored it and **no command waveform**; `scan` and `convert` say so for each such output, with the reason.
-No command is paired with the response it drove. Nothing is lost by this: the protocol is in the file and comes back
+A stimulus is paired with a response only when you say which goes with which (below). Nothing is lost by this: the protocol is in the file and comes back
 with it ([the decision](docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md)).
 
 ## Why
@@ -128,6 +128,17 @@ No recording says which animal or cell it came from, and DANDI asks for both. `c
 or `--cell-id ELECTRODE=ID` once per electrode when the file has several. Each is written when given and left out
 when not; none is filled in ([the decision](docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md)).
 
+**Which stimulus drove which response is yours to say.** An ABF file does not say which recorded channel is the cell
+an output drove, and this tool does not guess. Every ABF file with something to pair is flagged "unpaired", with its
+channels, its commands and the pairs it allows. You choose: `--response-channel "IN 0" --stimulus-command "Cmd 0"`
+(a command made from the protocol), or `--stimulus-channel "IN 1"` (a recorded channel that monitored the command,
+which also serves a ramp or a train), or `--pairs` with a JSON list for several cells, or `--unpaired`. The names are
+[NeuroConv](https://neuroconv.readthedocs.io)'s (`response_channel_name`, `stimulus_command`,
+`stimulus_channel_name`), and the pairing goes where NeuroConv puts it: NWB's `IntracellularRecordingsTable`, a row for
+each sweep. In a batch, files with the same channels and commands are listed once under `"layouts"` in the fixes
+file, and one choice there covers them all ([the decision](docs/adr/2026-12-18-5069-a-stimulus-is-paired-with-a-response-only-on-the-word-of-the.md)). `tools/pairing_check.py FILE.nwb` reads a
+file's pairing back with pynwb.
+
 From Python (`pip install ./python`, or put `python/` on the path; it runs the command above and needs Node):
 
 ```python
@@ -169,7 +180,8 @@ samples are. `restore_check.py` compares each part with the file of the same nam
 | NWB Inspector 0.7.2 | One critical finding on the fixture's file: no `Subject`. One best-practice violation: no `cell_id`. The rest are suggestions (experimenter, institution ...). None of these is in a PatchMaster file. The same on one ABF 1 file's |
 | DANDI's validator (`dandi validate`, dandi 0.82.0) | Run on the fixture's file and one ABF 2 file's (version 0.2.0), outside a Dandiset: two findings each, both about information a recording does not hold: no `Subject`, and no `cell_id` on the electrode. Version 0.3.0: with `--subject-id`, `--species`, `--sex`, `--age` and `--cell-id` given, the file made from one real PatchMaster recording draws no finding but "not inside a Dandiset" |
 | In a browser | Not done; the code runs under Node only so far |
-| Python wrapper | `python/nwb_roundtrip` (0.2.0): `convert`, `scan`, `restore`, `verify`, `describe` and `version` from Python, each running the command, so the files are the command's. Standard library only; needs Node 24. Tested on the simulated fixture. Not on PyPI, and Node is not bundled |
+| ABF: stimulus paired with response | Only as the person converting states it, with NeuroConv's names, into NWB's `IntracellularRecordingsTable`; a flag of the scan, settled once for each layout in a batch. Checked with pynwb on three of pyABF's sample files (two cells with a command each; a recorded channel as the stimulus of a ramp protocol; one left unpaired). Not checked against a pairing known to be true from a rig, and not compared with a file NeuroConv made. The tables above the recordings table (simultaneous, sequential ...) are not written |
+| Python wrapper | `python/nwb_roundtrip` (0.3.0): `convert` (with `pairs` or `unpaired`), `scan`, `restore`, `verify`, `describe` and `version` from Python, each running the command, so the files are the command's. Standard library only; needs Node 24. Tested on the simulated fixture. Not on PyPI, and Node is not bundled |
 | Files larger than about 2 GB | Not tried; the file is read into memory whole |
 
 ## Where the readers come from

@@ -54,8 +54,8 @@ version changes. Only public and simulated files go in it; never a recording of 
   recording (one has been run), one with several traces or interleaved samples, and saying in the NWB file what the
   `.pgf` says of the series that was lost. Never bring in a repair: it adds a start time and settings no file holds.
 - ABF: ramps and trains as command waveforms, once a file's command is known from Clampex itself (the decision and
-  its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); pairing a
-  command with its response from the word of the person converting; a real file from the lab.
+  its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); a real file from
+  the lab; a paired file compared with one NeuroConv made from the same recording.
 - PatchMaster: the stimulus tree as NWB stimulus series.
 
 ## Commands
@@ -65,6 +65,8 @@ version changes. Only public and simulated files go in it; never a recording of 
   flags, with the options) and what this version leaves out. `convert` runs the same scan and converts nothing while
   a flag has no fix (`src/batch.ts`; the rule: `docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md`).
   A new thing a file needs from a person is a new flag there, never a default.
+- `~/.venvs/nwb/bin/python tools/pairing_check.py FILE.nwb...`: the pairing of converted files read back with pynwb
+  (`src/pairing.ts`; the rule: `docs/adr/2026-12-18-5069-a-stimulus-is-paired-with-a-response-only-on-the-word-of-the.md`). Run it after changing how the table is written.
 - `cd python && python3 -m unittest test_wrapper`: the Python wrapper on the fixture. Run it after changing what the
   command prints or takes: the wrapper reads the SHA-256 and the restored path from the command's lines.
 - `node src/cli.ts verify FILE...`: round trip each file (`.dat`, `.abf`), keep nothing. `describe FILE...`: what convert would write.

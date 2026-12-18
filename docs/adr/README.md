@@ -5,3 +5,4 @@
 - [PatchMaster's C-slow is written as NWB's capacitance_slow](2026-12-18-8ae1-patchmaster-s-c-slow-is-written-as-nwb-s-capacitance-slow.md) — Accepted, 2026-12-18
 - [The questions open on 2026-12-18 are settled as recommended](2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md) — Accepted, 2026-12-18
 - [A batch is scanned first and nothing is converted until every flag has the person's fix](2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md) — Accepted, 2026-12-18
+- [A stimulus is paired with a response only on the word of the person converting](2026-12-18-5069-a-stimulus-is-paired-with-a-response-only-on-the-word-of-the.md) — Accepted, 2026-12-18

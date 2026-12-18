@@ -1,6 +1,6 @@
 # Round-trip demonstration
 
-nwb-roundtrip 0.4.0, Node v24.22.2, 2026-12-18. **84 of 84 identical after the round trip** (273.9 MB in all).
+nwb-roundtrip 0.5.0, Node v24.22.2, 2026-12-18. **84 of 84 identical after the round trip** (273.9 MB in all).
 
 For each file: it was converted to NWB and the NWB file closed; the original was then rebuilt from the NWB file alone
 and written to disk; the SHA-256 of the rebuilt file was compared with the SHA-256 of the original. "Identical" means

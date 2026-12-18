@@ -38,7 +38,7 @@ def check(path, tmp):
     out = os.path.join(tmp, "check.nwb")
     if os.path.exists(out):
         os.remove(out)
-    r = subprocess.run(["node", os.path.join(ROOT, "src", "cli.ts"), "convert", path, "-o", out, "--utc-offset", "+00:00", "--start", "2000-01-01T00:00:00"],
+    r = subprocess.run(["node", os.path.join(ROOT, "src", "cli.ts"), "convert", path, "-o", out, "--utc-offset", "+00:00", "--start", "2000-01-01T00:00:00", "--unpaired"],
                        capture_output=True, text=True)
     if r.returncode:
         return [f"convert failed: {r.stderr.strip()[:300]}"]

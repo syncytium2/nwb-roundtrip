@@ -17,7 +17,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { residualRanges } from "./byteMap.ts";
-import { isTimeZone, report as scanReport, resolve as settle, scan, type FileFacts, type Scanned } from "./batch.ts";
+import { describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
+import { canPair, layoutOf, type Pair } from "./pairing.ts";
 import { companionsBeside } from "./companions.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
 
@@ -31,6 +32,7 @@ const USAGE = `usage:
       [--start YYYY-MM-DDTHH:MM:SS] [--gzip 4]
   ${TOOL} convert FILE... [--out-dir FOLDER] [--utc-offset .. | --time-zone ..] [--fixes FIXES.json]
       a batch: every file is scanned first, and nothing is converted until each flag has your choice
+      pairing (ABF): --unpaired | --response-channel NAME (--stimulus-command NAME | --stimulus-channel NAME) | --pairs JSON
   ${TOOL} scan FILE... [-o FIXES.json]
       what each file needs from you (a time zone always; a date, or a choice, for some), with the options
       [--subject-id ID] [--species "Mus musculus"] [--sex M|F|U|O] [--age P60D]
@@ -51,6 +53,13 @@ const utcOffset = flag("--utc-offset");
 const timeZone = flag("--time-zone");
 const fixesFile = flag("--fixes");
 const outDir = flag("--out-dir");
+const pairsJson = flag("--pairs");
+const responseChannel = flag("--response-channel");
+const stimulusCommand = flag("--stimulus-command");
+const stimulusChannel = flag("--stimulus-channel");
+const unpairedAt = args.indexOf("--unpaired");
+const unpaired = unpairedAt >= 0;
+if (unpaired) args.splice(unpairedAt, 1);
 const fail = (message: string): never => {
   console.error(`${TOOL}: ${message}`);
   process.exit(2);
@@ -67,6 +76,21 @@ if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
   process.exit(2);
 }
 if (utcOffset !== undefined && timeZone !== undefined) fail("give --utc-offset or --time-zone, not both");
+let pairsForAll: Pair[] | undefined;
+if (pairsJson !== undefined) {
+  try {
+    pairsForAll = JSON.parse(pairsJson) as Pair[];
+    if (!Array.isArray(pairsForAll)) throw new Error("not a list");
+  } catch (e) {
+    fail(`--pairs wants a JSON list such as '[{"response_channel_name": "IN 0", "stimulus_command": "Cmd 0"}]': ${(e as Error).message}`);
+  }
+}
+if (responseChannel !== undefined) {
+  if (pairsForAll !== undefined) fail("give --pairs or --response-channel, not both");
+  if ((stimulusCommand === undefined) === (stimulusChannel === undefined)) fail("--response-channel wants --stimulus-command NAME or --stimulus-channel NAME, one of them");
+  pairsForAll = [{ response_channel_name: responseChannel, ...(stimulusCommand !== undefined ? { stimulus_command: stimulusCommand } : { stimulus_channel_name: stimulusChannel }) }];
+} else if (stimulusCommand !== undefined || stimulusChannel !== undefined) fail("a stimulus wants its response: --response-channel NAME");
+if (unpaired && pairsForAll !== undefined) fail("--unpaired and a pairing cannot both be given");
 if (timeZone !== undefined && !isTimeZone(timeZone)) fail(`--time-zone wants a name such as America/New_York, not "${timeZone}"`);
 if (start !== undefined && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/.test(start)) {
   console.error(`--start wants the form 2021-06-29T14:03:00, not "${start}"`);
@@ -114,9 +138,12 @@ if (command === "describe") {
   if (batch && start !== undefined) fail("--start is one recording's; for several, give each its start in the fixes file (scan FILE... -o FIXES.json)");
   if (batch && cellIdArgs.length) fail("--cell-id is one recording's; convert the recordings of different cells one at a time");
   let fixes: Scanned[] | undefined;
+  let layoutFixes: LayoutFix[] | undefined;
   if (fixesFile !== undefined) {
     try {
-      fixes = (JSON.parse(readFileSync(fixesFile, "utf8")) as { files: Scanned[] }).files;
+      const read = JSON.parse(readFileSync(fixesFile, "utf8")) as { files: Scanned[]; layouts?: LayoutFix[] };
+      fixes = read.files;
+      layoutFixes = read.layouts;
       if (!Array.isArray(fixes)) throw new Error("no \"files\" list");
     } catch (e) {
       fail(`${fixesFile} is not a fixes file: ${(e as Error).message}`);
@@ -141,12 +168,13 @@ if (command === "describe") {
       residualRanges(bytes.byteLength, plan.series.map((s) => s.segment));
       fact.start = plan.start;
       fact.acceptedAsIs = accepted(plan);
+      if (canPair(plan.pairing)) [fact.pairingFacts, fact.layout] = [plan.pairing, layoutOf(plan.pairing)];
     } catch (e) {
       fact.error = (e as Error).message;
     }
     facts.push(fact);
   }
-  const scanned = scan(facts, { utcOffset, timeZone, start }, fixes);
+  const scanned = scan(facts, { utcOffset, timeZone, start, unpaired, pairs: pairsForAll }, fixes, undefined, layoutFixes);
   const resolved = scanned.map(settle);
   const open = resolved.filter((r) => "unsettled" in r).length;
   if (command === "scan") {
@@ -156,9 +184,10 @@ if (command === "describe") {
       if (existsSync(out)) fail(`${out} exists; it is not replaced.`);
       writeFileSync(out, JSON.stringify({
         tool: TOOL, version: VERSION, made: new Date().toISOString(),
-        how: "For each flag, replace \"fix\": null with one of its options, then: " + TOOL + " convert FILE... --fixes THIS.json. A choice for every file can be given on the command line instead (--utc-offset, --time-zone).",
+        how: "For each flag, replace \"fix\": null with one of its options, then: " + TOOL + " convert FILE... --fixes THIS.json. A choice for every file can be given on the command line instead (--utc-offset, --time-zone, --unpaired). A fix under \"layouts\" is the pairing for every file with those channels and commands; a file's own fix comes first.",
+        layouts: layouts(scanned),
         files: scanned,
-      }, null, 2) + "\n");
+      }, (key, value) => (key === "pairingFacts" ? undefined : value), 2) + "\n");
       console.log(`fixes file to fill in: ${out}`);
     }
     process.exit(open ? 1 : 0);
@@ -168,7 +197,7 @@ if (command === "describe") {
     console.error(scanReport(scanned));
     console.error(batch
       ? `Choose for every file on the command line (--utc-offset -05:00, or --time-zone America/New_York), or for each file: ${TOOL} scan FILE... -o FIXES.json, fill it in, then ${TOOL} convert FILE... --fixes FIXES.json`
-      : facts[0].error !== undefined ? "" : `Choose on the command line: --utc-offset -05:00, or --time-zone America/New_York${facts[0].start === null && !facts[0].error ? ", and --start YYYY-MM-DDTHH:MM:SS" : ""}${facts[0].outExists ? ", and -o OTHER.nwb" : ""}.`);
+      : facts[0].error !== undefined ? "" : `Choose on the command line: --utc-offset -05:00, or --time-zone America/New_York${facts[0].pairingFacts ? "; and --unpaired, or --response-channel NAME with --stimulus-command NAME or --stimulus-channel NAME (several pairs: --pairs JSON)" : ""}${facts[0].start === null && !facts[0].error ? ", and --start YYYY-MM-DDTHH:MM:SS" : ""}${facts[0].outExists ? ", and -o OTHER.nwb" : ""}.`);
     process.exit(2);
   }
   if (outDir !== undefined) mkdirSync(outDir, { recursive: true });
@@ -203,8 +232,10 @@ if (command === "describe") {
           else throw new Error(`this file has ${electrodes.length} electrodes (${electrodes.join(", ")}); say which cell is whose: --cell-id ${electrodes[0]}=ID`);
         }
       }
-      const conv = await toNwb(bytes, to, { name: basename(file), utcOffset: r.utcOffset, timeZone: r.timeZone, start: r.start, gzip, subject, cellIds, companions: beside.companions });
+      const conv = await toNwb(bytes, to, { name: basename(file), utcOffset: r.utcOffset, timeZone: r.timeZone, start: r.start, gzip, subject, cellIds, pairs: r.pairs, companions: beside.companions });
       console.log(`${TOOL} ${VERSION}: ${file} -> ${to}`);
+      if (r.pairs) console.log(`  paired, as you stated: ${describePairs(r.pairs)}`);
+      else if (scanned[i].flags.some((g) => g.flag === "unpaired")) console.log("  no stimulus is paired with a response, as you chose");
       console.log(`  times as UTC${r.utcOffset}, as you chose${r.timeZone ? ` (${r.timeZone} on that date)` : ""}`);
       if (conv.companions.length) console.log(`  a recording PatchMaster did not finish: ${conv.companions.length} file(s) beside the .dat are in the NWB file whole`);
       for (const n of beside.notTaken) console.log(`  not taken (not a part of a PatchMaster recording): ${n}`);

@@ -5,10 +5,15 @@
 // each, on the command line or in a fixes file, before anything is written. Nothing is chosen for the person.
 // docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md
 
-export type FlagKind = "no-time-zone" | "no-date" | "cannot-convert" | "output-exists";
+import { canPair, layoutOf, pairRows, possiblePairs, type Pair, type PairingFacts } from "./pairing.ts";
 
-/** A person's choice for one flag. "skip" leaves the file out of the batch. */
-export type Fix = "skip" | { utcOffset?: string; timeZone?: string; start?: string; out?: string };
+export type FlagKind = "no-time-zone" | "no-date" | "cannot-convert" | "output-exists" | "unpaired";
+
+/**
+ * A person's choice for one flag. "skip" leaves the file out of the batch; "unpaired" converts it with no stimulus
+ * paired with any response.
+ */
+export type Fix = "skip" | "unpaired" | { utcOffset?: string; timeZone?: string; start?: string; out?: string; pairs?: Pair[] };
 
 export interface Flag {
   flag: FlagKind;
@@ -32,6 +37,18 @@ export interface FileFacts {
   error?: string;
   /** What this version leaves out of the NWB file and says so; nothing a person must settle. */
   acceptedAsIs: string[];
+  /** The file's channels and commands in one line, when there is something a person could pair. */
+  layout?: string;
+  /** What the file offers for pairing; used to check a pairing, and not written to a fixes file. */
+  pairingFacts?: PairingFacts;
+}
+
+/** A choice for every file with the same channels and commands, from the fixes file. */
+export interface LayoutFix {
+  layout: string;
+  files: string[];
+  options: string[];
+  fix: Fix | null;
 }
 
 /** Choices that hold for every file of the batch, from the command line. */
@@ -40,6 +57,10 @@ export interface ForAll {
   timeZone?: string;
   /** Only meaningful for one file. */
   start?: string;
+  /** Leave every file unpaired. */
+  unpaired?: boolean;
+  /** These pairs, for every file. A file that lacks one of the names keeps its flag. */
+  pairs?: Pair[];
 }
 
 export interface Scanned extends FileFacts {
@@ -49,7 +70,7 @@ export interface Scanned extends FileFacts {
 /** How one file is to be converted once every flag has a fix. */
 export type Resolved =
   | { skip: true; why: string }
-  | { skip: false; out: string; utcOffset: string; timeZone?: string; start?: string };
+  | { skip: false; out: string; utcOffset: string; timeZone?: string; start?: string; pairs?: Pair[] };
 
 export const OFFSET = /^[+-]\d\d:\d\d$/;
 export const START = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/;
@@ -110,7 +131,7 @@ const fixFor = (fixes: Scanned[] | undefined, file: string, flag: FlagKind): Fix
  * The flags of each file, each with the fix already chosen for it (from the command line, which holds for every file,
  * or from a fixes file, which holds for one) or null.
  */
-export function scan(facts: FileFacts[], forAll: ForAll, fixes?: Scanned[], localZone: string | null = thisComputersZone()): Scanned[] {
+export function scan(facts: FileFacts[], forAll: ForAll, fixes?: Scanned[], localZone: string | null = thisComputersZone(), layoutFixes?: LayoutFix[]): Scanned[] {
   return facts.map((f) => {
     const flags: Flag[] = [];
     if (f.error !== undefined) {
@@ -129,7 +150,7 @@ export function scan(facts: FileFacts[], forAll: ForAll, fixes?: Scanned[], loca
         options: [`{"start": "YYYY-MM-DDTHH:MM:SS"}: when the recording began, by the rig's clock`, `"skip": leave this file out of the batch`],
         fix,
       });
-      if (fix !== null && fix !== "skip" && fix.start !== undefined) start = fix.start;
+      if (fix !== null && typeof fix !== "string" && fix.start !== undefined) start = fix.start;
     }
     const own = fixFor(fixes, f.file, "no-time-zone");
     const zoneFix = own ?? (forAll.utcOffset !== undefined ? { utcOffset: forAll.utcOffset } : forAll.timeZone !== undefined ? { timeZone: forAll.timeZone } : null);
@@ -152,8 +173,42 @@ export function scan(facts: FileFacts[], forAll: ForAll, fixes?: Scanned[], loca
         fix: fixFor(fixes, f.file, "output-exists"),
       });
     }
+    if (canPair(f.pairingFacts)) {
+      const layout = f.layout ?? layoutOf(f.pairingFacts);
+      flags.push({
+        flag: "unpaired",
+        says: `The file does not say which recorded channel a stimulus drove, and it is not guessed. This file has ${layout}.`,
+        options: pairingOptions(f.pairingFacts),
+        fix: fixFor(fixes, f.file, "unpaired") ?? layoutFixes?.find((l) => l.layout === layout)?.fix ?? (forAll.pairs !== undefined ? { pairs: forAll.pairs } : forAll.unpaired ? "unpaired" : null),
+      });
+    }
     return { ...f, flags };
   });
+}
+
+/** The choices for the pairing flag of a file, with the file's own names. */
+export function pairingOptions(p: PairingFacts): string[] {
+  const possible = possiblePairs(p);
+  return [
+    `{"pairs": [${JSON.stringify(possible[0])}]}: which channel is the response and what drove it; a pair for each cell recorded. A stimulus is a command made from the protocol (stimulus_command) or a recorded channel that monitored it (stimulus_channel_name)`,
+    ...(possible.length > 1 ? [`the pairs this file allows: ${possible.map((x) => `"${x.response_channel_name}" with ${x.stimulus_command !== undefined ? `command "${x.stimulus_command}"` : `channel "${x.stimulus_channel_name}"`}`).join("; ")}`] : []),
+    `"unpaired": convert it with no stimulus paired with any response (for every file: --unpaired)`,
+    `"skip": leave this file out of the batch`,
+  ];
+}
+
+/** The files that share channels and commands, so that one choice can cover them: the "layouts" of a fixes file. */
+export function layouts(scanned: Scanned[]): LayoutFix[] {
+  const out: LayoutFix[] = [];
+  for (const s of scanned) {
+    const g = s.flags.find((x) => x.flag === "unpaired");
+    if (!g || !s.pairingFacts) continue;
+    const layout = s.layout ?? layoutOf(s.pairingFacts);
+    const have = out.find((l) => l.layout === layout);
+    if (have) have.files.push(s.file);
+    else out.push({ layout, files: [s.file], options: g.options, fix: null });
+  }
+  return out;
 }
 
 /**
@@ -168,10 +223,20 @@ export function resolve(s: Scanned): Resolved | { unsettled: string[] } {
   let out = s.out;
   let utcOffset: string | undefined;
   let timeZone: string | undefined;
+  let pairs: Pair[] | undefined;
   for (const g of s.flags) {
     if (g.fix === null || g.fix === "skip") {
       unsettled.push(`${g.flag}: ${g.says}`);
       continue;
+    }
+    if (g.fix === "unpaired") {
+      if (g.flag !== "unpaired") unsettled.push(`${g.flag}: "unpaired" is a choice for the pairing only`);
+      continue;
+    }
+    if (g.flag === "unpaired") {
+      const rows = Array.isArray(g.fix.pairs) ? pairRows(s.pairingFacts, g.fix.pairs) : { why: `the fix wants {"pairs": [...]} or "unpaired"` };
+      if ("why" in rows) unsettled.push(`unpaired: ${rows.why}`);
+      else pairs = g.fix.pairs;
     }
     if (g.flag === "cannot-convert") unsettled.push(`${g.flag}: the only choice is "skip"`);
     if (g.flag === "no-date") {
@@ -198,8 +263,11 @@ export function resolve(s: Scanned): Resolved | { unsettled: string[] } {
     }
   }
   if (unsettled.length || utcOffset === undefined) return { unsettled: unsettled.length ? unsettled : ["no-time-zone: no fix"] };
-  return { skip: false, out, utcOffset, timeZone, start };
+  return { skip: false, out, utcOffset, timeZone, start, ...(pairs ? { pairs } : {}) };
 }
+
+export const describePairs = (pairs: Pair[]): string =>
+  pairs.map((x) => `"${x.response_channel_name}" driven by ${x.stimulus_command !== undefined ? `command "${x.stimulus_command}"` : `channel "${x.stimulus_channel_name}"`}`).join("; ");
 
 /**
  * The scan as a person reads it: each file, what is flagged, the choices, and what is accepted as it is. A kind of
@@ -214,18 +282,20 @@ export function report(scanned: Scanned[]): string {
     if ("unsettled" in r) {
       for (const g of s.flags) {
         const settled = g.fix !== null && !r.unsettled.some((u) => u.startsWith(g.flag + ":"));
-        lines.push(`  ${settled ? "settled" : "FLAG   "} ${g.flag}: ${settled || !explained.has(g.flag) || g.flag === "output-exists" || g.flag === "cannot-convert" ? g.says : ""}${settled ? ` Chosen: ${JSON.stringify(g.fix)}` : ""}`);
+        lines.push(`  ${settled ? "settled" : "FLAG   "} ${g.flag}: ${settled || !explained.has(g.flag) || g.flag === "output-exists" || g.flag === "cannot-convert" || g.flag === "unpaired" ? g.says : ""}${settled ? ` Chosen: ${JSON.stringify(g.fix)}` : ""}`);
         if (!settled) {
           for (const u of r.unsettled.filter((u) => u.startsWith(g.flag + ":") && !u.endsWith(g.says))) lines.push(`      ${u.slice(g.flag.length + 2)}`);
           const first = !explained.has(g.flag);
           explained.add(g.flag);
           if (!first) lines.push(`      the choices are as for the first file with this flag`);
-          for (const o of g.options) if (first || o.startsWith("this computer")) lines.push(`      - ${o}`);
+          for (const o of g.options) if (first || o.startsWith("this computer") || o.startsWith("the pairs this file allows") || o.startsWith(`{"pairs"`)) lines.push(`      - ${o}`);
         }
       }
     } else if (r.skip) lines.push(`  left out: ${r.why}`);
-    else lines.push(`  ready: -> ${r.out}, times as UTC${r.utcOffset}${r.timeZone ? ` (${r.timeZone} on that date)` : ""}${r.start ? `, start ${r.start} as given` : ""}`);
+    else lines.push(`  ready: -> ${r.out}, times as UTC${r.utcOffset}${r.timeZone ? ` (${r.timeZone} on that date)` : ""}${r.start ? `, start ${r.start} as given` : ""}${r.pairs ? `, paired: ${describePairs(r.pairs)}` : s.flags.some((g) => g.flag === "unpaired") ? ", left unpaired" : ""}`);
     for (const a of s.acceptedAsIs) lines.push(`  as it is: ${a}`);
   }
+  const shared = layouts(scanned.filter((s) => "unsettled" in resolve(s))).filter((l) => l.files.length > 1);
+  for (const l of shared) lines.push(`${l.files.length} files have the same channels and commands (${l.layout}): one choice under "layouts" in the fixes file covers them all.`);
   return lines.join("\n");
 }

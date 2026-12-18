@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { readAbf, type AbfDac, type AbfLayout } from "../src/abf.ts";
+import { planAbf } from "../src/abfPlan.ts";
 import { commandOf } from "../src/abfStimulus.ts";
 import { nwbToOriginal, toNwb } from "../src/nwb.ts";
 
@@ -150,6 +151,42 @@ describe("an ABF file's protocol in the NWB file", () => {
       expect(tags.attrs.neurodata_type.value).toBe("AnnotationSeries");
       expect((tags.get("data") as Dataset).value).toEqual(["drug on"]);
       expect(Array.from((tags.get("timestamps") as Dataset).value as Float64Array)).toEqual([1]);
+    } finally {
+      f.close();
+    }
+  });
+
+  it("a pairing a person states is the IntracellularRecordingsTable, a row for each sweep; without one there is no table; the file still rebuilds", async () => {
+    const original = made();
+    const { pairing } = planAbf(original).plan;
+    const response = pairing!.channels.find((c) => c.electrode !== undefined)!;
+    const pairs = [{ response_channel_name: response.name, stimulus_command: pairing!.commands[0].name }];
+    const out = join(dir, "paired.nwb");
+    await toNwb(original, out, { name: "made.abf", utcOffset: "+00:00", pairs });
+    expect(Buffer.compare((await nwbToOriginal(out)).bytes, original)).toBe(0);
+    await expect(toNwb(original, join(dir, "bad.nwb"), { name: "made.abf", utcOffset: "+00:00", pairs: [{ response_channel_name: "nobody", stimulus_command: "Cmd 0" }] })).rejects.toThrow(/pairing cannot be written: no channel named "nobody"/);
+    await h5wasm.ready;
+    type Group = InstanceType<typeof h5wasm.Group>;
+    type Dataset = InstanceType<typeof h5wasm.Dataset>;
+    const plain = new h5wasm.File(join(dir, "stim.nwb"), "r");
+    expect(plain.get("general/intracellular_ephys/intracellular_recordings")).toBeNull();
+    plain.close();
+    const f = new h5wasm.File(out, "r");
+    try {
+      const t = f.get("general/intracellular_ephys/intracellular_recordings") as Group;
+      expect(t.attrs.neurodata_type.value).toBe("IntracellularRecordingsTable");
+      expect(t.attrs.categories.value).toEqual(["electrodes", "stimuli", "responses"]);
+      expect(Array.from((t.get("id") as Dataset).value as Int32Array)).toEqual([0, 1, 2]);
+      const deref = (d: Dataset, ref: unknown) => (d.dereference(ref as never) as unknown as Group).path;
+      const electrode = t.get("electrodes/electrode") as Dataset;
+      expect((electrode.value as unknown[]).map((r) => deref(electrode, r))).toEqual(Array(3).fill(`/general/intracellular_ephys/${response.electrode}`));
+      const stimulus = t.get("stimuli/stimulus") as Dataset;
+      // where each reference of these two columns points is checked with pynwb (tools/pairing_check.py): this library
+      // writes a reference inside a compound value and does not read one back
+      const rows = stimulus.value as [number, number, unknown][];
+      expect(rows.map((r) => [r[0], r[1]])).toEqual(Array(3).fill([0, pairing!.commands[0].series[0].count]));
+      const resp = t.get("responses/response") as Dataset;
+      expect((resp.value as [number, number, unknown][]).map((r) => [r[0], r[1]])).toEqual(response.series.map((x) => [0, x.count]));
     } finally {
       f.close();
     }

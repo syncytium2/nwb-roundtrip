@@ -3,6 +3,7 @@
 
 import { modeName, readAbf, type AbfChannel, type AbfLayout } from "./abf.ts";
 import { commandOf, epochTable } from "./abfStimulus.ts";
+import type { PairingFacts } from "./pairing.ts";
 import type { AnnotationPlan, Plan, SeriesPlan, StimulusPlan } from "./plan.ts";
 
 const PREFIX: Record<string, number> = { "": 1, p: 1e-12, n: 1e-9, u: 1e-6, m: 1e-3, k: 1e3, M: 1e6 };
@@ -120,12 +121,24 @@ export function planAbf(bytes: Uint8Array): { plan: Plan; abf: AbfLayout } {
     description: `The ${abf.tags.length} tag(s) made during the recording, as Clampex stored them: each a time from the file's start and a comment.`,
     times: abf.tags.map((t) => t.time), texts: abf.tags.map((t) => t.comment),
   }] : [];
+  // what a person may pair: every channel with its series, every output a command was made for
+  const sweepName = (k: number) => `sweep_${String(abf.sweeps[k].index).padStart(digits, "0")}`;
+  const pairing: PairingFacts = {
+    channels: abf.channels.map((c) => ({
+      name: c.name, unit: c.unit, electrode: kinds[c.index].electrode,
+      series: abf.sweeps.map((sweep, k) => ({ path: `/acquisition/${sweepName(k)}_ch${c.index}${safe(c.name) ? "_" + safe(c.name) : ""}`, count: sweep.samples })),
+    })),
+    commands: (abf.dacs ?? []).filter((d) => stimulus.some((s) => s.name.startsWith(`${sweepName(0)}_dac${d.dac}`))).map((d) => ({
+      name: d.name, unit: d.unit,
+      series: abf.sweeps.map((sweep, k) => ({ path: `/stimulus/presentation/${sweepName(k)}_dac${d.dac}${safe(d.name) ? "_" + safe(d.name) : ""}`, count: sweep.samples })),
+    })),
+  };
   const plan: Plan = {
     format: abf.version === 1 ? "abf1" : "abf2",
     summary: `Axon ABF ${abf.versionText} recording${abf.creator ? ` written by ${abf.creator}` : ""}, ${modeName(abf.mode)}, ${abf.sweeps.length} sweep(s) of ${nch} channel(s)${abf.protocolPath ? `, protocol ${abf.protocolPath}` : ""}.${abf.flags.length ? " " + abf.flags.join(" ") : ""}`,
     start: abf.start,
     deviceDescription: `Digitizer and amplifier(s) as the ABF ${abf.versionText} header describes them. The whole header (protocol, epochs, telegraphs, tags) is carried verbatim. What it says of the stimulus is in /general/stimulus.`,
-    electrodes, series, stimulus, stimulusNotes, annotations,
+    electrodes, series, stimulus, stimulusNotes, annotations, pairing,
     residualNote: "the ABF header and its sections (protocol, channels, epochs, strings, synch array, tags and the rest), padding, and any samples the header does not account for",
   };
   return { plan, abf };

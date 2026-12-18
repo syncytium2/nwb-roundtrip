@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nwb-roundtrip"
-version = "0.2.0"
+version = "0.3.0"
 description = "Python wrapper for nwb-roundtrip: PatchMaster .dat and Axon .abf to NWB and back, byte for byte. Runs the Node command; needs Node 24 or later."
 requires-python = ">=3.9"
 license = { text = "BSD-3-Clause" }

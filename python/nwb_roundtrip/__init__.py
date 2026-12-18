@@ -14,6 +14,7 @@ nwb-roundtrip), else the src/cli.ts of the repository this file sits in, else `n
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -23,7 +24,7 @@ from pathlib import Path
 
 __all__ = ["RoundtripError", "Converted", "version", "convert", "scan", "restore", "verify", "describe"]
 
-WRAPPER_VERSION = "0.2.0"
+WRAPPER_VERSION = "0.3.0"
 
 
 class RoundtripError(RuntimeError):
@@ -82,6 +83,8 @@ def convert(
     sex: str | None = None,
     age: str | None = None,
     cell_id: str | dict[str, str] | None = None,
+    pairs: list[dict[str, str]] | None = None,
+    unpaired: bool = False,
 ) -> Converted:
     """Convert one recording to NWB. The command rebuilds the original from the new file and compares before it
     reports success; if they differ it deletes the NWB file and this raises.
@@ -90,6 +93,9 @@ def convert(
     recording's date) is required: no recording stores a time zone and none is guessed. start
     ("YYYY-MM-DDTHH:MM:SS") is only for a file that holds no date. The subject details and cell_id are written as
     given and left out when not given; cell_id is one ID for a file with one electrode, or {electrode name: ID}.
+    An ABF file with something to pair needs pairs or unpaired=True: pairs is a list such as
+    [{"response_channel_name": "IN 0", "stimulus_command": "Cmd 0"}] (or "stimulus_channel_name" for a recorded
+    channel), the names NeuroConv uses; the file does not say the pairing and none is guessed.
     An existing output file is never replaced.
     """
     file = Path(file)
@@ -106,6 +112,10 @@ def convert(
             args += ["--cell-id", f"{electrode}={cell}"]
     elif cell_id is not None:
         args += ["--cell-id", cell_id]
+    if pairs is not None:
+        args += ["--pairs", json.dumps(pairs)]
+    if unpaired:
+        args += ["--unpaired"]
     text = _run(*args).stdout
     found = re.search(r"identical, SHA-256 ([0-9a-f]{64})", text)
     if found is None or not to.is_file():

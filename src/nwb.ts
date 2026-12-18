@@ -19,10 +19,11 @@ import { isAbf } from "./abf.ts";
 import { planAbf } from "./abfPlan.ts";
 import { gather, gatherSegment, rebuild, residualRanges, swapped, type Segment } from "./byteMap.ts";
 import { datSeries, planDat } from "./dat.ts";
+import { pairRows, type Pair, type PairRow } from "./pairing.ts";
 import type { Companion, Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 const NDX = "ndx-roundtrip";
 const ORIGINAL = "general/original_file";
 // what the first versions wrote, still read
@@ -109,6 +110,11 @@ export interface Options {
    * left out when not; nothing is filled in. sex is NWB's M, F, U or O; age an ISO 8601 duration such as P60D.
    */
   subject?: { id?: string; species?: string; sex?: string; age?: string };
+  /**
+   * Which stimulus drove which response, on the word of whoever converts the file (src/pairing.ts). Written to the
+   * IntracellularRecordingsTable; without it the file has no such table.
+   */
+  pairs?: Pair[];
   /** The cell each electrode recorded, by the electrode's name in this file. Given, never made up. */
   cellIds?: Record<string, string>;
   /** The other files of the recording (a PatchMaster recording left unbundled: its .pul, .pgf, .amp ...). */
@@ -150,6 +156,10 @@ export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Prom
   if (start === null) throw new Error(`${opts.name} does not say when it was recorded, and NWB requires a start time. Give it with --start YYYY-MM-DDTHH:MM:SS.`);
   const refused = refusePerson(opts, plan.electrodes.map((e) => e.name));
   if (refused) throw new Error(refused);
+  if (opts.pairs !== undefined) {
+    const rows = pairRows(plan.pairing, opts.pairs);
+    if ("why" in rows) throw new Error(`${opts.name}: the pairing cannot be written: ${rows.why}`);
+  }
   const segments = plan.series.map((s) => s.segment);
   const ranges = residualRanges(bytes.byteLength, segments);
   const map: ByteMap = {
@@ -303,6 +313,39 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
     const t = g.create_dataset({ name: "timestamps", data: Float64Array.from(a.times), shape: [a.times.length], dtype: "<d" });
     t.create_attribute("interval", 1, [], "<i");
     t.create_attribute("unit", "seconds");
+  }
+
+  // the pairing a person gave: NWB's IntracellularRecordingsTable, a row for each sweep of each pair
+  const rows = opts.pairs === undefined ? [] : (pairRows(plan.pairing, opts.pairs) as PairRow[]);
+  if (rows.length) {
+    const n = rows.length;
+    const ids = () => Int32Array.from(rows, (_, i) => i);
+    const ref = (path: string) => (f.get(path.replace(/^\//, "")) as Group).create_reference();
+    const table = ephys.create_group("intracellular_recordings");
+    typed(table, "IntracellularRecordingsTable");
+    table.create_attribute("description", "Which stimulus drove which response, one row for each sweep of each pair, as stated by whoever converted the file: the original file does not say it.");
+    table.create_attribute("categories", ["electrodes", "stimuli", "responses"]);
+    table.create_attribute("colnames", [] as string[], [0], "S1");
+    typed(table.create_dataset({ name: "id", data: ids(), shape: [n], dtype: "<i" }), "ElementIdentifiers", "hdmf-common");
+    const category = (name: string, type: string, description: string, col: string, colType: string, colNamespace: string, colDescription: string, data: Parameters<Group["create_dataset"]>[0]["data"], dtype?: Parameters<Group["create_dataset"]>[0]["dtype"]) => {
+      const g = table.create_group(name);
+      typed(g, type);
+      g.create_attribute("description", description);
+      g.create_attribute("colnames", [col]);
+      typed(g.create_dataset({ name: "id", data: ids(), shape: [n], dtype: "<i" }), "ElementIdentifiers", "hdmf-common");
+      const d = g.create_dataset({ name: col, data, shape: [n], ...(dtype ? { dtype } : {}) });
+      typed(d, colType, colNamespace);
+      d.create_attribute("description", colDescription);
+    };
+    const seriesRefs = (which: "stimulus" | "response") => new Map<string, unknown>([
+      ["idx_start", Int32Array.from(rows, () => 0)],
+      ["count", Int32Array.from(rows, (r) => r[which].count)],
+      ["timeseries", rows.map((r) => ref(r[which].path))],
+    ]);
+    const compound: [string, string][] = [["idx_start", "<i"], ["count", "<i"], ["timeseries", "Reference"]];
+    category("electrodes", "IntracellularElectrodesTable", "Table for storing intracellular electrode related metadata.", "electrode", "VectorData", "hdmf-common", "Column for storing the reference to the intracellular electrode.", rows.map((r) => ref(`/general/intracellular_ephys/${r.electrode}`)));
+    category("stimuli", "IntracellularStimuliTable", "Table for storing intracellular stimulus related metadata.", "stimulus", "TimeSeriesReferenceVectorData", "core", "Column storing the reference to the recorded stimulus for the recording (rows).", seriesRefs("stimulus") as never, compound);
+    category("responses", "IntracellularResponsesTable", "Table for storing intracellular response related metadata.", "response", "TimeSeriesReferenceVectorData", "core", "Column storing the reference to the recorded response for the recording (rows).", seriesRefs("response") as never, compound);
   }
 
   // the original file: its residual, and where every byte goes (ndx-roundtrip: OriginalFile, SampleSegments)

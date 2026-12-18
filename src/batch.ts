@@ -1,0 +1,224 @@
+// What a file needs from a person before it can be converted, found for every file before any is converted.
+//
+// A flag is something the recording does not hold and NWB needs (a time zone, a date), or something that stops the
+// conversion (a file that cannot be read, an output that exists). Each flag lists its options; one must be chosen for
+// each, on the command line or in a fixes file, before anything is written. Nothing is chosen for the person.
+// docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md and its amendment.
+
+export type FlagKind = "no-time-zone" | "no-date" | "cannot-convert" | "output-exists";
+
+/** A person's choice for one flag. "skip" leaves the file out of the batch. */
+export type Fix = "skip" | { utcOffset?: string; timeZone?: string; start?: string; out?: string };
+
+export interface Flag {
+  flag: FlagKind;
+  /** What is wrong, in a sentence. */
+  says: string;
+  /** Each thing a person can choose, as it is written in a fixes file or on the command line. */
+  options: string[];
+  /** The choice made; null until one is. */
+  fix: Fix | null;
+}
+
+/** What is known of one file before it is converted. */
+export interface FileFacts {
+  file: string;
+  /** Where its NWB file would go. */
+  out: string;
+  outExists: boolean;
+  /** The start the file holds, local clock time "YYYY-MM-DDTHH:MM:SS[.mmm]"; null when it holds none. */
+  start: string | null;
+  /** Why it cannot be converted at all; undefined when it can. */
+  error?: string;
+  /** What this version leaves out of the NWB file and says so; nothing a person must settle. */
+  acceptedAsIs: string[];
+}
+
+/** Choices that hold for every file of the batch, from the command line. */
+export interface ForAll {
+  utcOffset?: string;
+  timeZone?: string;
+  /** Only meaningful for one file. */
+  start?: string;
+}
+
+export interface Scanned extends FileFacts {
+  flags: Flag[];
+}
+
+/** How one file is to be converted once every flag has a fix. */
+export type Resolved =
+  | { skip: true; why: string }
+  | { skip: false; out: string; utcOffset: string; timeZone?: string; start?: string };
+
+export const OFFSET = /^[+-]\d\d:\d\d$/;
+export const START = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/;
+
+/** Whether the name is a time zone this computer's database knows, e.g. "America/New_York". */
+export function isTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The zone's offset from UTC at an instant, in minutes east. */
+function offsetMinutesAt(zone: string, instantMs: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(new Date(instantMs));
+  const n = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  const wall = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+  return Math.round((wall - Math.floor(instantMs / 1000) * 1000) / 60000);
+}
+
+const asOffset = (minutes: number) => `${minutes < 0 ? "-" : "+"}${String(Math.floor(Math.abs(minutes) / 60)).padStart(2, "0")}:${String(Math.abs(minutes) % 60).padStart(2, "0")}`;
+
+/**
+ * The UTC offset of a clock time in a zone: the offset for which that instant, in that zone, reads as that clock time.
+ * A clock time the zone never showed (the hour skipped when clocks go forward) or showed twice (the hour repeated when
+ * they go back) has no single answer, and none is picked.
+ */
+export function offsetIn(zone: string, localStart: string): { offset: string } | { why: string } {
+  if (!isTimeZone(zone)) return { why: `"${zone}" is not a time zone name this computer knows (the form is America/New_York)` };
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)/.exec(localStart);
+  if (!m) return { why: `"${localStart}" is not a clock time` };
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  const day = 24 * 3600 * 1000;
+  const candidates = [...new Set([-day, 0, day].map((d) => offsetMinutesAt(zone, wall + d)))];
+  const fit = candidates.filter((o) => offsetMinutesAt(zone, wall - o * 60000) === o);
+  if (fit.length === 1) return { offset: asOffset(fit[0]) };
+  if (fit.length === 0) return { why: `${localStart} did not happen in ${zone}: clocks went forward past it. Give the offset itself` };
+  return { why: `${localStart} happened twice in ${zone}, when clocks went back (${fit.map(asOffset).join(" and ")}). Give the offset itself` };
+}
+
+/** This computer's own zone. Offered to the person as a possibility; never used unless they choose it. */
+export const thisComputersZone = (): string | null => {
+  try {
+    return new Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+};
+
+const fixFor = (fixes: Scanned[] | undefined, file: string, flag: FlagKind): Fix | null =>
+  fixes?.find((f) => f.file === file)?.flags.find((g) => g.flag === flag)?.fix ?? null;
+
+/**
+ * The flags of each file, each with the fix already chosen for it (from the command line, which holds for every file,
+ * or from a fixes file, which holds for one) or null.
+ */
+export function scan(facts: FileFacts[], forAll: ForAll, fixes?: Scanned[], localZone: string | null = thisComputersZone()): Scanned[] {
+  return facts.map((f) => {
+    const flags: Flag[] = [];
+    if (f.error !== undefined) {
+      flags.push({
+        flag: "cannot-convert", says: `It cannot be converted: ${f.error}`,
+        options: [`"skip": leave this file out of the batch`],
+        fix: fixFor(fixes, f.file, "cannot-convert"),
+      });
+      return { ...f, flags };
+    }
+    let start = f.start;
+    if (start === null) {
+      const fix = fixFor(fixes, f.file, "no-date") ?? (forAll.start !== undefined && facts.length === 1 ? { start: forAll.start } : null);
+      flags.push({
+        flag: "no-date", says: "The file does not say when it was recorded, and NWB requires a start time.",
+        options: [`{"start": "YYYY-MM-DDTHH:MM:SS"}: when the recording began, by the rig's clock`, `"skip": leave this file out of the batch`],
+        fix,
+      });
+      if (fix !== null && fix !== "skip" && fix.start !== undefined) start = fix.start;
+    }
+    const own = fixFor(fixes, f.file, "no-time-zone");
+    const zoneFix = own ?? (forAll.utcOffset !== undefined ? { utcOffset: forAll.utcOffset } : forAll.timeZone !== undefined ? { timeZone: forAll.timeZone } : null);
+    const hint = localZone !== null && start !== null ? offsetIn(localZone, start) : null;
+    flags.push({
+      flag: "no-time-zone",
+      says: "The file stores the rig computer's clock time with no time zone, and NWB requires one. It is not guessed.",
+      options: [
+        `{"utcOffset": "-05:00"}: the rig clock's offset from UTC when this was recorded (for every file: --utc-offset -05:00)`,
+        `{"timeZone": "America/New_York"}: where the rig is; the offset is worked out for this recording's date, daylight saving included (for every file: --time-zone America/New_York)`,
+        ...(hint !== null && "offset" in hint ? [`this computer is in ${localZone}, which gives ${hint.offset} for this recording${f.start === null ? "" : ` (${start!.slice(0, 10)})`}; that is used only if you choose it`] : []),
+        `"skip": leave this file out of the batch`,
+      ],
+      fix: zoneFix,
+    });
+    if (f.outExists) {
+      flags.push({
+        flag: "output-exists", says: `${f.out} exists, and no file is ever replaced.`,
+        options: [`{"out": "OTHER.nwb"}: write this file's NWB somewhere else`, `"skip": leave this file out of the batch`],
+        fix: fixFor(fixes, f.file, "output-exists"),
+      });
+    }
+    return { ...f, flags };
+  });
+}
+
+/**
+ * What to do with one scanned file, or what still stands in the way: a flag with no fix, or a fix that does not work
+ * (a zone name nobody knows, a clock time that zone showed twice).
+ */
+export function resolve(s: Scanned): Resolved | { unsettled: string[] } {
+  const unsettled: string[] = [];
+  const skipped = s.flags.find((g) => g.fix === "skip");
+  if (skipped) return { skip: true, why: `left out by choice (${skipped.flag})` };
+  let start: string | undefined;
+  let out = s.out;
+  let utcOffset: string | undefined;
+  let timeZone: string | undefined;
+  for (const g of s.flags) {
+    if (g.fix === null || g.fix === "skip") {
+      unsettled.push(`${g.flag}: ${g.says}`);
+      continue;
+    }
+    if (g.flag === "cannot-convert") unsettled.push(`${g.flag}: the only choice is "skip"`);
+    if (g.flag === "no-date") {
+      if (g.fix.start === undefined || !START.test(g.fix.start)) unsettled.push(`no-date: the fix wants {"start": "YYYY-MM-DDTHH:MM:SS"}`);
+      else start = g.fix.start;
+    }
+    if (g.flag === "output-exists") {
+      if (g.fix.out === undefined || g.fix.out === s.out) unsettled.push(`output-exists: the fix wants {"out": "OTHER.nwb"}, a file that does not exist`);
+      else out = g.fix.out;
+    }
+    if (g.flag === "no-time-zone") {
+      if (g.fix.utcOffset !== undefined) {
+        if (!OFFSET.test(g.fix.utcOffset)) unsettled.push(`no-time-zone: an offset has the form -05:00, not "${g.fix.utcOffset}"`);
+        else utcOffset = g.fix.utcOffset;
+      } else if (g.fix.timeZone !== undefined) {
+        const when = s.start ?? start;
+        if (when === undefined) unsettled.push(`no-time-zone: the offset of ${g.fix.timeZone} cannot be worked out until the file's date is given`);
+        else {
+          const got = offsetIn(g.fix.timeZone, when);
+          if ("why" in got) unsettled.push(`no-time-zone: ${got.why}`);
+          else [utcOffset, timeZone] = [got.offset, g.fix.timeZone];
+        }
+      } else unsettled.push(`no-time-zone: the fix wants {"utcOffset": "-05:00"} or {"timeZone": "America/New_York"}`);
+    }
+  }
+  if (unsettled.length || utcOffset === undefined) return { unsettled: unsettled.length ? unsettled : ["no-time-zone: no fix"] };
+  return { skip: false, out, utcOffset, timeZone, start };
+}
+
+/** The scan as a person reads it: each file, what is flagged, the choices, and what is accepted as it is. */
+export function report(scanned: Scanned[]): string {
+  const lines: string[] = [];
+  for (const s of scanned) {
+    const r = resolve(s);
+    lines.push(`${s.file}`);
+    if ("unsettled" in r) {
+      for (const g of s.flags) {
+        const settled = g.fix !== null && !r.unsettled.some((u) => u.startsWith(g.flag + ":"));
+        lines.push(`  ${settled ? "settled" : "FLAG   "} ${g.flag}: ${g.says}${settled ? ` Chosen: ${JSON.stringify(g.fix)}` : ""}`);
+        if (!settled) {
+          for (const u of r.unsettled.filter((u) => u.startsWith(g.flag + ":") && !u.endsWith(g.says))) lines.push(`      ${u.slice(g.flag.length + 2)}`);
+          for (const o of g.options) lines.push(`      - ${o}`);
+        }
+      }
+    } else if (r.skip) lines.push(`  left out: ${r.why}`);
+    else lines.push(`  ready: -> ${r.out}, times as UTC${r.utcOffset}${r.timeZone ? ` (${r.timeZone} on that date)` : ""}${r.start ? `, start ${r.start} as given` : ""}`);
+    for (const a of s.acceptedAsIs) lines.push(`  as it is: ${a}`);
+  }
+  return lines.join("\n");
+}

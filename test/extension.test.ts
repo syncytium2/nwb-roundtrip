@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { extensionFields } from "../src/datAmp.ts";
-import { toNwb } from "../src/nwb.ts";
+import { howToRebuild, nwbToOriginal, SCRIPT_MARK, toNwb } from "../src/nwb.ts";
 
 const root = join(import.meta.dirname, "..");
 const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-ext-"));
@@ -46,11 +46,27 @@ describe("the ndx-roundtrip extension", () => {
       const cached = JSON.parse((f.get(`specifications/ndx-roundtrip/${version}/ndx-roundtrip.extensions`) as Dataset).value as string);
       expect(cached).toEqual(spec("ndx-roundtrip.extensions.yaml"));
       expect((f.get("specifications/core") as Group).keys()).toEqual([f.attrs.nwb_version.value]);
+      // how to rebuild without this program travels in the file: the steps, then spec/rebuild.py whole
+      const how = (o.get("how_to_rebuild") as Dataset).value as string;
+      expect(how).toBe(howToRebuild());
+      expect(how.split(SCRIPT_MARK + "\n")[1]).toBe(readFileSync(join(root, "spec", "rebuild.py"), "utf8"));
+      for (const word of ["residual_runs", "segments", "data_path", "block_skip", "sha256", "exactly once", "CompanionFile"]) expect(how.split(SCRIPT_MARK)[0]).toContain(word);
+      expect((f.get("general/notes") as Dataset).value as string).toContain("/general/original_file/how_to_rebuild");
+      // the table's own descriptions are the extension's
+      const ext = spec("ndx-roundtrip.extensions.yaml").groups.find((g: { neurodata_type_def: string }) => g.neurodata_type_def === "SampleSegments");
+      for (const c of ext.datasets) expect((t.get(c.name) as Dataset).attrs.description.value).toBe(c.doc);
       // a series with no settings to add stays NWB's own type
       expect((f.get("acquisition/g1_s1_sw1_t1") as Group).attrs.neurodata_type.value).toBe("VoltageClampSeries");
     } finally {
       f.close();
     }
+  });
+
+  it("a file written with the extension's version 0.2.0, which has no how_to_rebuild, still rebuilds", async () => {
+    // fixtures/simulated-lp.ext-0.2.0.nwb: the simulated bundle converted by nwb-roundtrip 0.5.1
+    const back = await nwbToOriginal(join(root, "fixtures", "simulated-lp.ext-0.2.0.nwb"));
+    expect(back.map.toolVersion).toBe("0.5.1");
+    expect(Buffer.compare(back.bytes, readFileSync(join(root, "fixtures", "simulated-lp.dat")))).toBe(0);
   });
 
   it("every field the converter can write is defined in the extension, with the unit it writes", () => {

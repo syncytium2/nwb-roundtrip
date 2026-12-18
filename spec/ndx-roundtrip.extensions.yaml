@@ -1,4 +1,4 @@
-# The types of the ndx-roundtrip NWB extension, version 0.2.0. This file is JSON, which is also YAML: load it with
+# The types of the ndx-roundtrip NWB extension, version 0.3.0. This file is JSON, which is also YAML: load it with
 # pynwb.load_namespaces or read it as it is. nwb-roundtrip stores the same text inside every file it writes.
 {
  "groups": [
@@ -6,7 +6,7 @@
    "neurodata_type_def": "OriginalFile",
    "neurodata_type_inc": "LabMetaData",
    "default_name": "original_file",
-   "doc": "The recording this NWB file was converted from, kept so that it can be rebuilt byte for byte. Every byte of the original file is in exactly one of two places: a sample of a recorded trace is an element of the 'data' dataset of a series in this file (listed in 'segments'), stored in the same numeric type the original used; every other byte (headers, metadata trees, padding, samples no header describes) is in 'residual'. To rebuild: make a buffer of 'size' bytes; copy 'residual' into it run by run, in order, at the places 'residual_runs' gives; write each segment's samples at its place in the original's byte order. The SHA-256 of the result equals 'sha256'. A recording that is more than one file (a PatchMaster recording left unbundled by a crash: NAME.dat with NAME.pul, NAME.pgf, NAME.amp and others beside it) has the file that holds the samples described here, and each of the others whole in a CompanionFile group.",
+   "doc": "The recording this NWB file was converted from, kept so that it can be rebuilt byte for byte. Every byte of the original file is in exactly one of two places: a sample of a recorded trace is an element of the 'data' dataset of a series in this file (listed in 'segments'), stored in the same numeric type the original used; every other byte (headers, metadata trees, padding, samples no header describes) is in 'residual'. To rebuild, with any HDF5 reader and no knowledge of the original's format: (1) make a buffer of 'size' bytes; (2) copy 'residual' into it run by run, in the order stored, each run at the offset its row of 'residual_runs' gives; (3) for each row of 'segments', write the elements of the dataset at 'data_path', in the dataset's numeric type and the row's 'byte_order', starting at 'offset' (in turns of 'block_bytes' bytes, turn k at offset + k * block_skip, when 'block_bytes' is not 0); (4) the SHA-256 of the buffer equals 'sha256', and every byte has been written exactly once. 'how_to_rebuild' says the same at length and holds a script that does it. A recording that is more than one file (a PatchMaster recording left unbundled by a crash: NAME.dat with NAME.pul, NAME.pgf, NAME.amp and others beside it) has the file that holds the samples described here, and each of the others whole in a CompanionFile group.",
    "attributes": [
     {
      "name": "file_name",
@@ -44,7 +44,7 @@
      "shape": [
       null
      ],
-     "doc": "Every byte of the original file that is not a sample listed in 'segments', in file order, verbatim."
+     "doc": "Every byte of the original file that is not a sample listed in 'segments': the runs that 'residual_runs' lists, one after another with nothing between them, verbatim."
     },
     {
      "name": "residual_runs",
@@ -57,7 +57,12 @@
       null,
       2
      ],
-     "doc": "Where the bytes of 'residual' go in the original file: for each run, in the order the runs are stored in 'residual', its byte offset in the original and its length in bytes."
+     "doc": "Where the bytes of 'residual' go in the original file. One row for each run, in the order the runs are stored in 'residual' (which is ascending offset; runs never overlap): column 0 is the run's byte offset in the original, column 1 is its length in bytes. The lengths add up to the length of 'residual'."
+    },
+    {
+     "name": "how_to_rebuild",
+     "dtype": "text",
+     "doc": "How to rebuild the original file from this one without the program that wrote it: the steps in words, then a Python script (h5py and numpy only) that carries them out. For a reader who has this file and nothing else."
     }
    ],
    "groups": [
@@ -111,7 +116,7 @@
   {
    "neurodata_type_def": "SampleSegments",
    "neurodata_type_inc": "DynamicTable",
-   "doc": "One row for each dataset of samples in this file that came from the original file: where its samples sit there. Samples are stored in this file in HDF5's native form; 'byte_order' is the order they had in the original. When several channels take turns in the original (multiplexed samples), 'block_bytes' is the number of bytes this dataset has at each turn and 'block_skip' is the number of bytes from the start of one of its turns to the start of the next; both are 0 for samples that are contiguous in the original.",
+   "doc": "One row for each dataset of samples in this file that came from the original file: where its samples sit there. Samples are stored in this file in the numeric type the original used, in HDF5's native form; 'byte_order' is the order they had in the original. A dataset of more than one dimension is written back in row-major order. When several channels take turns in the original (multiplexed samples), 'block_bytes' is the number of bytes this dataset has at each turn and 'block_skip' is the number of bytes from the start of one of its turns to the start of the next; both are 0 for samples that are one unbroken run in the original.",
    "datasets": [
     {
      "name": "data_path",
@@ -123,19 +128,19 @@
      "name": "offset",
      "neurodata_type_inc": "VectorData",
      "dtype": "int64",
-     "doc": "Byte offset of the first sample in the original file."
+     "doc": "Byte offset in the original file of this dataset's own first sample (not of a block it shares with other channels)."
     },
     {
      "name": "bytes_per_sample",
      "neurodata_type_inc": "VectorData",
      "dtype": "int64",
-     "doc": "Size of one sample in the original file, in bytes."
+     "doc": "Size of one sample in the original file, in bytes. Always the item size of the dataset: its elements are written back in the numeric type the dataset has (integer or float)."
     },
     {
      "name": "count",
      "neurodata_type_inc": "VectorData",
      "dtype": "int64",
-     "doc": "Number of samples."
+     "doc": "Number of samples: always the number of elements of the dataset."
     },
     {
      "name": "byte_order",
@@ -147,13 +152,13 @@
      "name": "block_bytes",
      "neurodata_type_inc": "VectorData",
      "dtype": "int64",
-     "doc": "Bytes of this dataset at each of its turns in the original, or 0 when its samples are contiguous."
+     "doc": "0 when this dataset's samples are one unbroken run in the original. Otherwise channels take turns there, and this is the number of bytes this dataset has at each of its turns."
     },
     {
      "name": "block_skip",
      "neurodata_type_inc": "VectorData",
      "dtype": "int64",
-     "doc": "Bytes from the start of one turn to the start of the next, or 0 when the samples are contiguous."
+     "doc": "0 when the samples are one unbroken run. Otherwise the number of bytes from the start of one of this dataset's turns to the start of its next: turn number k, counted from 0, starts at offset + k * block_skip. The last turn may be short."
     }
    ]
   },

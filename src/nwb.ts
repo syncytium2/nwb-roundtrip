@@ -23,7 +23,7 @@ import { pairRows, type Pair, type PairRow } from "./pairing.ts";
 import type { Companion, Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.5.1";
+export const VERSION = "0.6.0";
 const NDX = "ndx-roundtrip";
 const ORIGINAL = "general/original_file";
 // what the first versions wrote, still read
@@ -44,6 +44,55 @@ function allSchemas(): Schemas {
   for (const s of ns.namespaces[0].schema) if (s.source) s.source = s.source.replace(/\.yaml$/, "");
   core.namespaces[NDX] = { [version]: { namespace: JSON.stringify(ns), [`${NDX}.extensions`]: JSON.stringify(json(`${NDX}.extensions.yaml`)) } };
   return (schemas = core);
+}
+
+/**
+ * What a reader with this file and nothing else needs to rebuild the original: the steps in words, then the script
+ * spec/rebuild.py whole. Stored in every file as /general/original_file/how_to_rebuild
+ * (docs/adr/2026-12-18-d602-every-file-carries-how-to-rebuild-the-original-without-this.md).
+ */
+export const SCRIPT_MARK = "# ---- rebuild.py ----";
+let recipe: string | undefined;
+export function howToRebuild(): string {
+  return (recipe ??= [
+    "HOW TO REBUILD THE ORIGINAL FILE FROM THIS ONE",
+    "",
+    "You need a program that reads HDF5 (this file is HDF5). You do not need the program that wrote this file, and you",
+    "do not need to know anything about the original file's format.",
+    "",
+    "Every byte of the original is in this file exactly once: either as a sample in a dataset of recorded data, or in",
+    "'residual', which holds everything that is not a sample (headers, metadata, padding). All of it is described in",
+    "the group /general/original_file.",
+    "",
+    "1. Make a buffer of 'size' bytes. 'size' is an attribute of /general/original_file.",
+    "2. 'residual' is the non-sample bytes: runs of bytes, one after another with nothing between them. 'residual_runs'",
+    "   has one row for each run, in the same order: column 0 is the run's byte offset in the original, column 1 is its",
+    "   length in bytes. Copy each run into the buffer at its offset.",
+    "3. 'segments' is a table (a group holding one dataset for each column, all of the same length), one row for each",
+    "   dataset of samples. For each row:",
+    "   - read the dataset at 'data_path';",
+    "   - take its elements in the numeric type the dataset has (16-bit integers stay 16-bit integers, floats stay",
+    "     floats; 'bytes_per_sample' is always the dataset's item size, and 'count' its number of elements), in the",
+    "     byte order 'byte_order' says ('little' or 'big');",
+    "   - if 'block_bytes' is 0, write those bytes into the buffer as one run starting at 'offset'. 'offset' is where",
+    "     this dataset's own first sample sits in the original;",
+    "   - if 'block_bytes' is not 0, several channels take turns in the original. Cut this dataset's bytes into pieces",
+    "     of 'block_bytes' bytes; piece number k, counted from 0, goes at offset + k * block_skip. The last piece may",
+    "     be short.",
+    "   Only the datasets listed in 'segments' are part of the original. Anything else in this file (a command",
+    "   waveform under /stimulus, tables, descriptions) was added for readers and is not.",
+    "4. Check: every byte of the buffer has been written exactly once, and the SHA-256 of the buffer equals the",
+    "   attribute 'sha256'. The buffer is the original file; its name was 'file_name'.",
+    "5. If the recording was more than one file, each other file is a group inside /general/original_file whose",
+    "   neurodata_type attribute is 'CompanionFile': write its dataset 'bytes' to a file named by its 'file_name'",
+    "   attribute. Its SHA-256 is its 'sha256' attribute.",
+    "",
+    "The Python script below does exactly this, with h5py and numpy. Save everything after the next line as rebuild.py",
+    "and run:  python rebuild.py THIS_FILE.nwb OUTPUT_FOLDER",
+    "",
+    SCRIPT_MARK,
+    readFileSync(join(ROOT, "spec", "rebuild.py"), "utf8"),
+  ].join("\n"));
 }
 
 export interface ByteMap {
@@ -222,7 +271,8 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
       : opts.start
         ? `The file does not say when it was recorded. The start time, ${when}, is the word of whoever converted the file.`
         : `The file does not say when it was recorded, and no start time was given: the start time in this file is a placeholder and means nothing.`,
-    `To rebuild the original: ${TOOL} restore THIS.nwb`,
+    `To rebuild the original with this program: ${TOOL} restore THIS.nwb`,
+    `To rebuild it without this program, with any HDF5 reader: everything needed is in /general/original_file. (1) Make a buffer of 'size' bytes (an attribute). (2) Copy 'residual' into it run by run; each row of 'residual_runs' is a run's byte offset in the original, then its length. (3) For each row of the table 'segments', write the dataset at 'data_path', in its own numeric type and the row's 'byte_order', starting at 'offset'. (4) The SHA-256 of the buffer is the attribute 'sha256'. The steps in full, and a Python script that does them, are in /general/original_file/how_to_rebuild.`,
   ].join("\n"));
 
   const subject = opts.subject ?? {};
@@ -360,6 +410,7 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
   o.create_dataset({ name: "residual", data: residual, shape: [residual.byteLength], dtype: "<B", ...(opts.gzip && residual.byteLength > 0 ? { chunks: [Math.min(residual.byteLength, 1 << 18)], compression: opts.gzip } : {}) });
   const i64 = (xs: number[]) => BigInt64Array.from(xs, (x) => BigInt(x));
   o.create_dataset({ name: "residual_runs", data: i64(map.residual.flat()), shape: [map.residual.length, 2], dtype: "<q" });
+  text(o, "how_to_rebuild", howToRebuild());
   const table = o.create_group("segments");
   typed(table, "SampleSegments", NDX);
   table.create_attribute("description", `Where the samples of each series sit in ${opts.name}.`);
@@ -372,13 +423,13 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
     if (name !== "id") d.create_attribute("description", description);
   };
   const columns: [string, string, string[] | BigInt64Array][] = [
-    ["data_path", "Path in this file of the dataset holding the samples.", map.segments.map((s) => s.path)],
-    ["offset", "Byte offset of the first sample in the original file.", i64(map.segments.map((s) => s.offset))],
-    ["bytes_per_sample", "Size of one sample in the original file, in bytes.", i64(map.segments.map((s) => s.bytesPerSample))],
-    ["count", "Number of samples.", i64(map.segments.map((s) => s.count))],
+    ["data_path", "Path in this file of the dataset holding the samples, for example /acquisition/sweep_0001_ch0/data.", map.segments.map((s) => s.path)],
+    ["offset", "Byte offset in the original file of this dataset's own first sample (not of a block it shares with other channels).", i64(map.segments.map((s) => s.offset))],
+    ["bytes_per_sample", "Size of one sample in the original file, in bytes. Always the item size of the dataset: its elements are written back in the numeric type the dataset has (integer or float).", i64(map.segments.map((s) => s.bytesPerSample))],
+    ["count", "Number of samples: always the number of elements of the dataset.", i64(map.segments.map((s) => s.count))],
     ["byte_order", "Byte order of the samples in the original file: 'little' or 'big'.", map.segments.map((s) => (s.littleEndian ? "little" : "big"))],
-    ["block_bytes", "Bytes of this dataset at each of its turns in the original, or 0 when its samples are contiguous.", i64(map.segments.map((s) => s.blockBytes ?? 0))],
-    ["block_skip", "Bytes from the start of one turn to the start of the next, or 0 when the samples are contiguous.", i64(map.segments.map((s) => s.blockSkip ?? 0))],
+    ["block_bytes", "0 when this dataset's samples are one unbroken run in the original. Otherwise channels take turns there, and this is the number of bytes this dataset has at each of its turns.", i64(map.segments.map((s) => s.blockBytes ?? 0))],
+    ["block_skip", "0 when the samples are one unbroken run. Otherwise the number of bytes from the start of one of this dataset's turns to the start of its next: turn number k, counted from 0, starts at offset + k * block_skip. The last turn may be short.", i64(map.segments.map((s) => s.blockSkip ?? 0))],
   ];
   table.create_attribute("colnames", columns.map((c) => c[0]), [columns.length]);
   column("id", "", i64(map.segments.map((_, i) => i)));

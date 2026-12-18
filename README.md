@@ -60,6 +60,12 @@ SHA-256, with each file's hash in the table. Anyone can repeat it, on those file
 node src/cli.ts verify FILE... --report REPORT.md
 ```
 
+**Every NWB file says how to rebuild its original without this program**
+([the decision](docs/adr/2026-12-18-d602-every-file-carries-how-to-rebuild-the-original-without-this.md)): the steps in words and a
+Python script that does them (h5py and numpy only) are in `/general/original_file/how_to_rebuild`, and
+`/general/notes` says so. `tools/recipe_check.py FILE.nwb ORIGINAL` takes that script out of a file, runs it alone,
+and compares.
+
 To check without trusting this program, `tools/restore_check.py` rebuilds the original from an NWB file with h5py
 alone, sharing no code with the converter, and `tools/abf_check.py` compares every sample with pyABF's own reading.
 
@@ -76,7 +82,7 @@ A file written by this tool explains itself, with nothing else at hand:
 
 ## The `ndx-roundtrip` extension
 
-NWB lets a tool add typed, documented fields through an extension. This one (version 0.2.0, in `spec/`) adds:
+NWB lets a tool add typed, documented fields through an extension. This one (version 0.3.0, in `spec/`) adds:
 
 | Type | What it is |
 |---|---|

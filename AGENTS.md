@@ -73,6 +73,9 @@ version changes. Only public and simulated files go in it; never a recording of 
 - `PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/abf_check.py FILE.abf...`: ABF files converted, rebuilt with h5py and
   compared sample for sample with pyABF. The sample files are the pyABF project's (`data/abfs/`, 83 files; on the Mac Mini
   a sparse clone is at `~/data/abf-samples/pyABF`). Run it after any change to `src/abf.ts` or `src/abfPlan.ts`.
+- `~/.venvs/nwb/bin/python tools/recipe_check.py FILE.nwb ORIGINAL ...`: each file rebuilt by the script it carries
+  (`/general/original_file/how_to_rebuild`, which is `spec/rebuild.py` and the steps in words), run alone in an empty
+  folder. Change `spec/rebuild.py` and the words in `howToRebuild` (`src/nwb.ts`) whenever the layout changes.
 - `~/.venvs/nwb/bin/python tools/restore_check.py FILE.nwb [ORIGINAL]`: the independent check. For a recording of
   several files ORIGINAL is the `.dat`; the parts are compared with the files beside it.
 - A PatchMaster recording left as separate files: `convert`, `describe` and `verify` take its `.dat` and find the parts

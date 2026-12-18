@@ -65,9 +65,19 @@ export interface AnnotationPlan {
   texts: string[];
 }
 
+/**
+ * Another file of the same recording, which holds no samples of a series: a tree PatchMaster left as a separate file
+ * when it did not finish the recording. Kept whole.
+ */
+export interface Companion {
+  /** The file's name, without its folder. */
+  name: string;
+  bytes: Uint8Array;
+}
+
 export interface Plan {
   /** The byte map's name for the kind of file. */
-  format: "patchmaster-bundle" | "abf1" | "abf2";
+  format: "patchmaster-bundle" | "patchmaster-unbundled" | "abf1" | "abf2";
   /** One sentence for the session description: what the file is. */
   summary: string;
   /** When the recording began on the acquisition computer's clock, "YYYY-MM-DDTHH:MM:SS.sss", or null when the file does not say. */
@@ -79,6 +89,8 @@ export interface Plan {
   /** For /general/stimulus: what the file says of its stimulus, and what was and was not made of it. */
   stimulusNotes?: string;
   annotations?: AnnotationPlan[];
+  /** Sentences for /general/notes: what a reader must know of this file that the series do not show. */
+  notes?: string[];
   /** What the residual holds, for the note on it. */
   residualNote: string;
 }

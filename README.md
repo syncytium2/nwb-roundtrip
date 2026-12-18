@@ -65,11 +65,12 @@ A file written by this tool explains itself, with nothing else at hand:
 
 ## The `ndx-roundtrip` extension
 
-NWB lets a tool add typed, documented fields through an extension. This one (version 0.1.0, in `spec/`) adds:
+NWB lets a tool add typed, documented fields through an extension. This one (version 0.2.0, in `spec/`) adds:
 
 | Type | What it is |
 |---|---|
 | `OriginalFile` (at `/general/original_file`) | The original's name, size, SHA-256 and format; `residual`, every byte that is not a sample; `residual_runs`, where those bytes go; `segments`, where each series' samples go. Its documentation states the rebuilding procedure |
+| `CompanionFile` (inside `OriginalFile`, one per file, since 0.2.0) | Another file of the same recording that holds no samples of a series (the `.pul`, `.pgf`, `.amp` ... of a PatchMaster recording left unbundled): its name, size, SHA-256 and `bytes`, the file whole. Files written with version 0.1.0 of the extension have none and still rebuild |
 | `SampleSegments` | The `segments` table: one row per series, with its offset, sample size, count, byte order and, for channels that take turns, the size and spacing of the turns |
 | `RoundtripVoltageClampSeries` | A `VoltageClampSeries` with amplifier settings NWB has no field for: `liquid_junction_potential`, `pipette_offset`, `holding_potential`, `capacitance_fast_amplitude_1`, `capacitance_fast_amplitude_2`, `capacitance_fast_tau`, `lowpass_filter_bandwidth` |
 | `RoundtripCurrentClampSeries` | A `CurrentClampSeries` with `liquid_junction_potential`, `pipette_offset`, `lowpass_filter_bandwidth` |
@@ -88,6 +89,8 @@ node src/cli.ts convert RECORDING.dat --utc-offset -05:00     # writes RECORDING
 node src/cli.ts convert RECORDING.abf --utc-offset -05:00     # the same for Axon files, ABF 1 or ABF 2
 node src/cli.ts describe *.abf                                # what convert would write, and what the file leaves unsaid
 node src/cli.ts restore RECORDING.nwb -o COPY.dat             # the original, byte for byte
+node src/cli.ts convert CRASHED.dat --utc-offset -05:00       # a recording PatchMaster did not finish: takes CRASHED.pul, .pgf, .amp ... beside it
+node src/cli.ts restore CRASHED.nwb -o FOLDER                 # writes every file of it into FOLDER
 node src/cli.ts verify *.dat *.abf                            # round trip each file; nothing is kept
 node src/cli.ts --version
 ```
@@ -102,12 +105,17 @@ An independent check in Python, sharing no code with the converter (needs `h5py`
 python tools/restore_check.py RECORDING.nwb RECORDING.dat
 ```
 
+A PatchMaster recording left as separate files is named by its `.dat`. The parts taken with it are the files beside it
+with the same name and one of PatchMaster's extensions (`.pul`, `.pgf`, `.amp`, `.sol`, `.onl`, `.mth`, `.mrk`, `.ana`);
+any other file of that name is left out and listed. The `.pul` must be there: without it nothing says where a trace's
+samples are. `restore_check.py` compares each part with the file of the same name beside the `.dat` it is given.
+
 ## What is and is not done
 
 | | State |
 |---|---|
 | PatchMaster bundle (one `.dat` holding data and trees), any sample type, either byte order, interleaved traces | Round trip works. Tested on the simulated fixture here, and (version 0.1.1, 2026-12-17) on every bundled PatchMaster recording found on one lab computer: 166 of 166 rebuilt byte for byte (4.0 GB, 151,529 series, voltage clamp and current clamp, PatchMaster v2x73 of 2013 to v2x91 of 2021). Those recordings are the lab's and are not listed in the demonstration. Big-endian and interleaved files: unit-tested on made-up bytes only; no real file tried. Files over about 2 GB: not tried |
-| PatchMaster recording saved as separate files (`.dat`, `.pul`, `.pgf`, `.amp` ...) | **To do, after ABF.** PatchMaster leaves these when it crashes during a recording. cerebro has a repair tool for them (`heka-recover`); the plan is to bring it in here so such a recording can be repaired and converted (Tony, 2026-12-17) |
+| PatchMaster recording left as separate files (`NAME.dat` with `NAME.pul`, `NAME.pgf`, `NAME.amp` ... beside it), which PatchMaster leaves when it crashes during a recording | Round trip works: name the `.dat`, and the parts beside it go into the same NWB file, each kept whole and each rebuilt byte for byte ([the decision](docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md), point 4). The traces the `.pul` describes are series. Samples PatchMaster wrote after it last saved the `.pul` are in no trace: they are kept as bytes in the residual, are **not** presented as a series, and the file says how many bytes they are. Nothing is repaired or filled in. Run on one crashed lab recording (PatchMaster v2x92, a `.dat` of 89.8 MB and six parts; 2 described series, 82.2 MB described by no tree): all seven files identical, by this tool and by `tools/restore_check.py`, and `pynwb-validate` finds no errors. Tested here on a recording made up from the simulated fixture. One real recording is the whole of the evidence; a multi-trace or interleaved one has not been tried |
 | Axon ABF 1 and ABF 2: 16-bit integer and float samples; gap-free, episodic and event-driven recordings; 1 to 16 channels | Round trip works. Run on the 83 sample files of the pyABF project (15 ABF 1, versions 1.3 to 1.84; 68 ABF 2, versions 2.0 to 2.9; written by Clampex 9.2 to 11.1): 83 of 83 rebuilt byte for byte. None of these is a recording of the lab's |
 | ABF: the samples in SI units | For the same 83 files, every sample of every channel (data * conversion + offset) agrees with pyABF 2.3.8's reading to its float32 rounding, with the unit, the rate and the sweep count (`tools/abf_check.py`) |
 | ABF: sweep start times | From the file's synch array where it has one. A file without one does not say when its sweeps began: they are placed end to end and each series says so (4 of the 83). Checked by hand on two files against the protocol's start-to-start interval, not against another reader |

@@ -6,11 +6,15 @@
 //   nwb-roundtrip describe FILE...      what convert would write: the series, their types and units, and what the file leaves unsaid
 //   nwb-roundtrip verify FILE... [--report REPORT.md]        convert each to a temporary NWB, rebuild, compare; nothing is kept
 //   nwb-roundtrip --version
+//
+// A PatchMaster recording left unbundled by a crash (NAME.dat with NAME.pul, NAME.pgf, NAME.amp ... beside it) is named
+// by its .dat: the files beside it go into the same NWB file, and restore writes them all back, into the folder -o names.
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { residualRanges } from "./byteMap.ts";
+import { companionsBeside } from "./companions.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
 
 const args = process.argv.slice(2);
@@ -23,7 +27,9 @@ const USAGE = `usage:
   ${TOOL} restore FILE.nwb [-o OUT]
   ${TOOL} describe FILE...
   ${TOOL} verify FILE... [--report REPORT.md]
-  ${TOOL} --version`;
+  ${TOOL} --version
+A PatchMaster recording left as separate files by a crash: name its .dat; the .pul, .pgf, .amp and other parts beside
+it are converted with it into the one NWB file, and restore writes them all into the folder -o names (default: here).`;
 
 if (args.includes("--version")) {
   console.log(`${TOOL} ${VERSION}`);
@@ -55,7 +61,8 @@ if (command === "describe") {
   for (const file of files) {
     try {
       const bytes = new Uint8Array(readFileSync(file));
-      const plan = await planOf(bytes);
+      const beside = companionsBeside(file, bytes);
+      const plan = await planOf(bytes, beside.companions);
       const sampleBytes = plan.series.reduce((n, s) => n + s.segment.count * s.segment.bytesPerSample, 0);
       residualRanges(bytes.byteLength, plan.series.map((s) => s.segment));
       const kinds = new Map<string, number>();
@@ -67,6 +74,8 @@ if (command === "describe") {
       for (const [k, n] of kinds) console.log(`    ${n} x ${k}`);
       if (plan.stimulus?.length) console.log(`  ${plan.stimulus.length} command series made from the epoch table`);
       for (const a of plan.annotations ?? []) console.log(`  ${a.times.length} tag(s)`);
+      for (const c of beside.companions) console.log(`  with it, kept whole: ${c.name}, ${c.bytes.byteLength} bytes`);
+      for (const n of beside.notTaken) console.log(`  not taken (not a part of a PatchMaster recording): ${n}`);
     } catch (e) {
       failed++;
       console.log(`${file}\n  cannot be converted: ${(e as Error).message}`);
@@ -87,13 +96,17 @@ if (command === "describe") {
   }
   const bytes = new Uint8Array(readFileSync(file));
   try {
-    const r = await toNwb(bytes, to, { name: basename(file), utcOffset, start, gzip });
+    const beside = companionsBeside(file, bytes);
+    const r = await toNwb(bytes, to, { name: basename(file), utcOffset, start, gzip, companions: beside.companions });
     console.log(`${TOOL} ${VERSION}: ${file} -> ${to}`);
+    if (r.companions.length) console.log(`  a recording PatchMaster did not finish: ${r.companions.length} file(s) beside the .dat are in the NWB file whole`);
+    for (const n of beside.notTaken) console.log(`  not taken (not a part of a PatchMaster recording): ${n}`);
     if (!r.startFromFile) console.log(`  the file does not say when it was recorded; start time ${r.start} as given`);
     else if (start !== undefined) console.log(`  --start was not used: the file says it began ${r.start}`);
     console.log(`  ${r.series} series, ${r.samples} samples; ${r.residualBytes} bytes of headers and the rest kept verbatim`);
     console.log(`  original ${mb(bytes.byteLength)}, NWB ${mb(r.nwbBytes)}`);
     console.log(`  rebuilt from the NWB and compared: identical, SHA-256 ${r.rebuiltSha256}`);
+    for (const c of r.companions) console.log(`  ${c.name}: ${c.size} bytes, rebuilt from the NWB and compared: identical, SHA-256 ${c.sha256}`);
   } catch (e) {
     rmSync(to, { force: true });
     console.error(`${TOOL}: ${(e as Error).message}`);
@@ -102,6 +115,29 @@ if (command === "describe") {
 } else if (command === "restore") {
   const [file] = files;
   const r = await nwbToOriginal(file);
+  if (r.companions.length) {
+    // a recording of several files: all of them, under their own names, into one folder
+    const dir = out ?? ".";
+    const all = [{ name: r.name, bytes: r.bytes, sha256: r.map.original.sha256 }, ...r.companions];
+    for (const x of all) {
+      if (existsSync(join(dir, x.name))) {
+        console.error(`${join(dir, x.name)} exists; it is not replaced. Name another folder with -o.`);
+        process.exit(1);
+      }
+      const got = sha256(x.bytes);
+      if (got !== x.sha256) {
+        console.error(`${TOOL}: ${x.name} rebuilt from ${file} has SHA-256 ${got}, not the original's ${x.sha256}. Nothing was written.`);
+        process.exit(1);
+      }
+    }
+    mkdirSync(dir, { recursive: true });
+    console.log(`${TOOL} ${VERSION}: ${file} -> ${all.length} files in ${dir}`);
+    for (const x of all) {
+      writeFileSync(join(dir, x.name), x.bytes, { flag: "wx" });
+      console.log(`  ${x.name} (${x.bytes.byteLength} bytes, SHA-256 ${x.sha256}, as recorded for the original)`);
+    }
+    process.exit(0);
+  }
   const to = out ?? r.name;
   if (existsSync(to)) {
     console.error(`${to} exists; it is not replaced. Name another with -o.`);
@@ -129,13 +165,25 @@ if (command === "describe") {
       const bytes = new Uint8Array(readFileSync(file));
       const before = sha256(bytes);
       totalBytes += bytes.byteLength;
-      const r = await toNwb(bytes, to, { name: basename(file), gzip, placeholderStart: true });
-      writeFileSync(again, (await nwbToOriginal(to)).bytes);
+      const { companions } = companionsBeside(file, bytes);
+      const r = await toNwb(bytes, to, { name: basename(file), gzip, placeholderStart: true, companions });
+      const back = await nwbToOriginal(to);
+      writeFileSync(again, back.bytes);
       const after = sha256(new Uint8Array(readFileSync(again)));
-      const same = after === before;
+      // the other files of an unbundled recording: each written to disk from the NWB file, read back and compared
+      let others = back.companions.length === companions.length;
+      for (const c of companions) {
+        totalBytes += c.bytes.byteLength;
+        const got = back.companions.find((b) => b.name === c.name);
+        if (got) writeFileSync(again, got.bytes);
+        const ok = !!got && sha256(new Uint8Array(readFileSync(again))) === sha256(c.bytes);
+        others &&= ok;
+        console.log(`      ${ok ? "ok   " : "FAIL "} ${c.name}: ${c.bytes.byteLength} bytes, ${ok ? "identical after the round trip" : "NOT identical"}`);
+      }
+      const same = after === before && others;
       if (!same) failed++;
       console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
-      row = `| ${basename(file)} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} |`;
+      row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} |`;
     } catch (e) {
       failed++;
       console.log(`FAIL  ${file}: ${(e as Error).message}`);

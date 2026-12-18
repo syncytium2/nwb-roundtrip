@@ -35,7 +35,9 @@ commit. An accepted record is not edited afterward, only amended. Cite one by a 
 
 `spec/ndx-roundtrip.*.yaml` (JSON, which is YAML) is the one definition: the converter stores it in every file, and
 `test/extension.test.ts` fails if the converter writes a field it does not define. Change a field there first, and
-raise the namespace's version. `schema/core-cache.json` is NWB's own schema as pynwb caches it
+raise the namespace's version. A file written under an earlier version must still rebuild:
+`fixtures/simulated-lp.ext-0.1.0.nwb` (the simulated fixture converted by 0.2.1) is the test's file for that; add one
+when the layout of `/general/original_file` changes again. `schema/core-cache.json` is NWB's own schema as pynwb caches it
 (`~/.venvs/nwb/bin/python -I tools/dump_core_specs.py schema/core-cache.json` remakes it; the NWB version written is the one in it).
 
 ## The demonstration
@@ -46,8 +48,10 @@ version changes. Only public and simulated files go in it; never a recording of 
 
 ## To do, in order
 
-- PatchMaster recordings left as separate files by a crash: bring in cerebro's repair tool (`scripts/heka-recover.ts`,
-  `docs/heka-recover.md`, ADR 44e8 there) so they can be repaired and converted (Tony, 2026-12-17: after ABF).
+- PatchMaster recordings left as separate files by a crash are converted as they are (`src/companions.ts`, `planDat` in
+  `src/dat.ts`; point 4 of `docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md`). Still to do for them: a second real
+  recording (one has been run), one with several traces or interleaved samples, and saying in the NWB file what the
+  `.pgf` says of the series that was lost. Never bring in a repair: it adds a start time and settings no file holds.
 - ABF: ramps and trains as command waveforms, once a file's command is known from Clampex itself (the decision and
   its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); pairing a
   command with its response from the word of the person converting; a real file from the lab.
@@ -60,5 +64,8 @@ version changes. Only public and simulated files go in it; never a recording of 
 - `PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/abf_check.py FILE.abf...`: ABF files converted, rebuilt with h5py and
   compared sample for sample with pyABF. The sample files are the pyABF project's (`data/abfs/`, 83 files; on the Mac Mini
   a sparse clone is at `~/data/abf-samples/pyABF`). Run it after any change to `src/abf.ts` or `src/abfPlan.ts`.
-- `~/.venvs/nwb/bin/python tools/restore_check.py FILE.nwb [ORIGINAL]`: the independent check.
+- `~/.venvs/nwb/bin/python tools/restore_check.py FILE.nwb [ORIGINAL]`: the independent check. For a recording of
+  several files ORIGINAL is the `.dat`; the parts are compared with the files beside it.
+- A PatchMaster recording left as separate files: `convert`, `describe` and `verify` take its `.dat` and find the parts
+  beside it; `restore FILE.nwb -o FOLDER` writes them all.
 - `~/.venvs/nwb/bin/pynwb-validate FILE.nwb`, `~/.venvs/nwb/bin/nwbinspector FILE.nwb`.

@@ -19,7 +19,7 @@ import { isAbf } from "./abf.ts";
 import { planAbf } from "./abfPlan.ts";
 import { gather, gatherSegment, rebuild, residualRanges, swapped, type Segment } from "./byteMap.ts";
 import { datSeries, planDat } from "./dat.ts";
-import type { Dtype, Plan } from "./plan.ts";
+import type { Companion, Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
 export const VERSION = "0.2.1";
@@ -53,6 +53,8 @@ export interface ByteMap {
   /** [offset, length] of each run of the residual, in the order its bytes are stored. */
   residual: [number, number][];
   segments: Segment[];
+  /** The other files of a recording that is more than one file, each kept whole. */
+  companions?: { name: string; size: number; sha256: string }[];
 }
 
 export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -85,6 +87,8 @@ export interface Converted {
   /** The recording's start as written, and whether the file gave it. */
   start: string;
   startFromFile: boolean;
+  /** The other files of the recording, each read back from the NWB file and found identical. */
+  companions: { name: string; size: number; sha256: string }[];
 }
 
 export interface Options {
@@ -98,17 +102,27 @@ export interface Options {
   placeholderStart?: boolean;
   /** gzip level for the samples, 0 to 9; 0 stores them uncompressed. */
   gzip?: number;
+  /** The other files of the recording (a PatchMaster recording left unbundled: its .pul, .pgf, .amp ...). */
+  companions?: Companion[];
 }
 
 /** The plan for a file, by what the file begins with. */
-export async function planOf(bytes: Uint8Array): Promise<Plan> {
-  if (isAbf(bytes)) return planAbf(bytes).plan;
-  return datSeries(await planDat(bytes), bytes);
+export async function planOf(bytes: Uint8Array, companions: readonly Companion[] = []): Promise<Plan> {
+  if (isAbf(bytes)) {
+    if (companions.length) throw new Error(`an ABF recording is one file: ${companions.map((c) => c.name).join(", ")} cannot be converted with it`);
+    return planAbf(bytes).plan;
+  }
+  return datSeries(await planDat(bytes, companions), bytes);
 }
 
 export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Promise<Converted> {
   await h5wasm.ready;
-  const plan = await planOf(bytes);
+  const companions = opts.companions ?? [];
+  const names = new Set([opts.name, ...companions.map((c) => c.name)]);
+  if (names.size !== companions.length + 1 || companions.some((c) => !c.name || /[\/\\]/.test(c.name) || c.name === "." || c.name === ".." || c.name === "segments" || c.name === "residual" || c.name === "residual_runs")) {
+    throw new Error(`${opts.name}: the files of one recording must have different names, without a folder`);
+  }
+  const plan = await planOf(bytes, companions);
   const startFromFile = plan.start !== null;
   const start = plan.start ?? opts.start ?? (opts.placeholderStart ? "1900-01-01T00:00:00.000" : null);
   if (start === null) throw new Error(`${opts.name} does not say when it was recorded, and NWB requires a start time. Give it with --start YYYY-MM-DDTHH:MM:SS.`);
@@ -118,6 +132,7 @@ export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Prom
     tool: TOOL, toolVersion: VERSION, format: plan.format,
     original: { name: opts.name, size: bytes.byteLength, sha256: sha256(bytes) },
     residual: ranges, segments,
+    ...(companions.length ? { companions: companions.map((c) => ({ name: c.name, size: c.bytes.byteLength, sha256: sha256(c.bytes) })) } : {}),
   };
   const f = new h5wasm.File(out, "w");
   try {
@@ -130,11 +145,20 @@ export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Prom
   if (rebuiltSha256 !== map.original.sha256 || back.bytes.byteLength !== bytes.byteLength) {
     throw new Error(`${opts.name}: the file rebuilt from ${out} is not the original (SHA-256 ${rebuiltSha256}, want ${map.original.sha256}). The NWB file is not a lossless copy; do not use it.`);
   }
+  // every other file of the recording, read back from the NWB file and compared with the bytes given
+  if (back.companions.length !== companions.length) throw new Error(`${opts.name}: ${out} holds ${back.companions.length} companion file(s), not the ${companions.length} given. The NWB file is not a lossless copy; do not use it.`);
+  for (const c of companions) {
+    const got = back.companions.find((b) => b.name === c.name);
+    if (!got || got.bytes.byteLength !== c.bytes.byteLength || sha256(got.bytes) !== sha256(c.bytes)) {
+      throw new Error(`${c.name}: the file rebuilt from ${out} is not the original. The NWB file is not a lossless copy; do not use it.`);
+    }
+  }
   return {
     map, format: plan.format, series: plan.series.length, samples: segments.reduce((n, s) => n + s.count, 0),
     sampleBytes: segments.reduce((n, s) => n + s.count * s.bytesPerSample, 0),
     residualBytes: ranges.reduce((n, [, length]) => n + length, 0), nwbBytes: statSync(out).size, rebuiltSha256,
     start: start + (opts.utcOffset ?? ""), startFromFile,
+    companions: map.companions ?? [],
   };
 }
 /** The name the first version gave it. */
@@ -156,6 +180,8 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
   text(general, "source_script", `${TOOL} ${VERSION}`).create_attribute("file_name", `${TOOL} convert ${opts.name}`);
   text(general, "notes", [
     `Converted from ${opts.name} (${map.original.size} bytes, SHA-256 ${map.original.sha256}).`,
+    ...(map.companions?.length ? [`With it, whole, in /general/original_file: ${map.companions.map((c) => `${c.name} (${c.size} bytes, SHA-256 ${c.sha256})`).join("; ")}.`] : []),
+    ...(plan.notes ?? []),
     `Samples are stored as the file held them; data * conversion + offset gives SI units. Nothing was filtered, resampled or rescaled.`,
     startFromFile
       ? `Times are the acquisition computer's clock${opts.utcOffset ? `, taken as UTC${opts.utcOffset} on the word of whoever converted the file` : "; the file records no time zone and none was given"}.`
@@ -278,6 +304,15 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
   table.create_attribute("colnames", columns.map((c) => c[0]), [columns.length]);
   column("id", "", i64(map.segments.map((_, i) => i)));
   for (const [name, description, data] of columns) column(name, description, data);
+  // the other files of the recording, each whole (ndx-roundtrip: CompanionFile)
+  for (const c of opts.companions ?? []) {
+    const g = o.create_group(c.name);
+    typed(g, "CompanionFile", NDX);
+    g.create_attribute("file_name", c.name);
+    g.create_attribute("size", new BigInt64Array([BigInt(c.bytes.byteLength)]), [], "<q");
+    g.create_attribute("sha256", sha256(c.bytes));
+    g.create_dataset({ name: "bytes", data: c.bytes, shape: [c.bytes.byteLength], dtype: "<B", ...(opts.gzip && c.bytes.byteLength > 0 ? { chunks: [Math.min(c.bytes.byteLength, 1 << 18)], compression: opts.gzip } : {}) });
+  }
 
   // the schemas, NWB's and the extension's, so the file explains itself
   const specs = f.create_group("specifications");
@@ -292,7 +327,7 @@ function writeFile(f: InstanceType<typeof h5wasm.File>, plan: Plan, bytes: Uint8
 }
 
 /** The byte map and the residual of a file this tool wrote, in the present layout or the first versions'. */
-function readMap(f: InstanceType<typeof h5wasm.File>, path: string): { map: ByteMap; residual: Uint8Array } {
+function readMap(f: InstanceType<typeof h5wasm.File>, path: string): { map: ByteMap; residual: Uint8Array; companions?: RebuiltFile[] } {
   type Dataset = InstanceType<typeof h5wasm.Dataset>;
   const o = f.get(ORIGINAL) as Group | null;
   if (o) {
@@ -301,11 +336,23 @@ function readMap(f: InstanceType<typeof h5wasm.File>, path: string): { map: Byte
     const runs = Array.from((o.get("residual_runs") as Dataset).value as BigInt64Array, Number);
     const paths = str("data_path"), order = str("byte_order"), offset = num("offset"), bps = num("bytes_per_sample"), count = num("count"), bb = num("block_bytes"), bs = num("block_skip");
     const [tool, toolVersion] = String(o.attrs.converter.value).split(" ");
+    // files written before the extension's version 0.2.0 have no CompanionFile groups
+    const companions: RebuiltFile[] = [];
+    for (const key of o.keys()) {
+      const g = o.get(key);
+      if (!(g instanceof h5wasm.Group) || g.attrs.neurodata_type?.value !== "CompanionFile") continue;
+      const bytes = (g.get("bytes") as Dataset).value as Uint8Array;
+      const c = { name: g.attrs.file_name.value as string, bytes: bytes.slice(), sha256: g.attrs.sha256.value as string };
+      if (bytes.byteLength !== Number(g.attrs.size.value)) throw new Error(`${path}: ${c.name} holds ${bytes.byteLength} bytes, not the ${Number(g.attrs.size.value)} recorded`);
+      companions.push(c);
+    }
     return {
+      companions,
       residual: (o.get("residual") as Dataset).value as Uint8Array,
       map: {
         tool, toolVersion, format: o.attrs.format.value as ByteMap["format"],
         original: { name: o.attrs.file_name.value as string, size: Number(o.attrs.size.value), sha256: o.attrs.sha256.value as string },
+        ...(companions.length ? { companions: companions.map((c) => ({ name: c.name, size: c.bytes.byteLength, sha256: c.sha256 })) } : {}),
         residual: Array.from({ length: runs.length / 2 }, (_, i) => [runs[2 * i], runs[2 * i + 1]] as [number, number]),
         segments: paths.map((p, i) => ({
           path: p, offset: offset[i], bytesPerSample: bps[i], count: count[i], littleEndian: order[i] === "little",
@@ -320,12 +367,18 @@ function readMap(f: InstanceType<typeof h5wasm.File>, path: string): { map: Byte
   return { map: JSON.parse(m.value as string) as ByteMap, residual: r.value as Uint8Array };
 }
 
-/** The original file, rebuilt from an NWB file this tool wrote. */
-export async function nwbToOriginal(path: string): Promise<{ name: string; bytes: Uint8Array; map: ByteMap }> {
+/** A file of the recording as an NWB file gives it back, with the SHA-256 recorded for the original. */
+export interface RebuiltFile { name: string; bytes: Uint8Array; sha256: string }
+
+/**
+ * The original file, rebuilt from an NWB file this tool wrote, and the other files of the recording when it was more
+ * than one (`companions`, empty otherwise). The caller compares each with its recorded SHA-256.
+ */
+export async function nwbToOriginal(path: string): Promise<{ name: string; bytes: Uint8Array; map: ByteMap; companions: RebuiltFile[] }> {
   await h5wasm.ready;
   const f = new h5wasm.File(path, "r");
   try {
-    const { map, residual } = readMap(f, path);
+    const { map, residual, companions = [] } = readMap(f, path);
     const bytes = rebuild(map.original.size, residual, map.segments, (s) => {
       const d = f.get(s.path.replace(/^\//, "")) as InstanceType<typeof h5wasm.Dataset> | null;
       if (!d) throw new Error(`${path}: ${s.path} is missing`);
@@ -333,7 +386,7 @@ export async function nwbToOriginal(path: string): Promise<{ name: string; bytes
       if (v.BYTES_PER_ELEMENT !== s.bytesPerSample || v.length !== s.count) throw new Error(`${path}: ${s.path} holds ${v.length} samples of ${v.BYTES_PER_ELEMENT} bytes, not ${s.count} of ${s.bytesPerSample}`);
       return swapped(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), s.bytesPerSample, s.littleEndian);
     });
-    return { name: map.original.name, bytes, map };
+    return { name: map.original.name, bytes, map, companions };
   } finally {
     f.close();
   }

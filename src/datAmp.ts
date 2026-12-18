@@ -148,10 +148,13 @@ export interface Amplifiers {
   write(g: Group, type: string, t: DatTrace): void;
 }
 
-/** Everything the bundle says of its amplifiers. `bytes` is the whole file. */
-export function readAmplifiers(bytes: Uint8Array, heka: HekaFile): Amplifiers {
+/**
+ * Everything the recording says of its amplifiers. `bytes` is the whole .dat; `ampFile` is the amplifier tree of a
+ * recording whose trees are separate files (an unbundled .dat has none inside it).
+ */
+export function readAmplifiers(bytes: Uint8Array, heka: HekaFile, ampFile: Uint8Array | null = null): Amplifiers {
   const item = heka.items.find((it) => it.extension.toLowerCase() === ".amp");
-  const ampTree: AmpTree | null = item ? parseAmpTree(bytes.subarray(item.start, item.start + item.length)) : null;
+  const ampTree: AmpTree | null = item ? parseAmpTree(bytes.subarray(item.start, item.start + item.length)) : ampFile ? parseAmpTree(ampFile) : null;
   const name = ampTree?.amplifierName || null;
   const of = (type: string, t: DatTrace) => {
     const found = stateFor(t.series.record, heka.littleEndian, t.trace.amplIndex, ampTree);

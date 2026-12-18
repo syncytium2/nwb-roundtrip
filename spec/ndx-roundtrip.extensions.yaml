@@ -1,4 +1,4 @@
-# The types of the ndx-roundtrip NWB extension, version 0.1.0. This file is JSON, which is also YAML: load it with
+# The types of the ndx-roundtrip NWB extension, version 0.2.0. This file is JSON, which is also YAML: load it with
 # pynwb.load_namespaces or read it as it is. nwb-roundtrip stores the same text inside every file it writes.
 {
  "groups": [
@@ -6,7 +6,7 @@
    "neurodata_type_def": "OriginalFile",
    "neurodata_type_inc": "LabMetaData",
    "default_name": "original_file",
-   "doc": "The recording this NWB file was converted from, kept so that it can be rebuilt byte for byte. Every byte of the original file is in exactly one of two places: a sample of a recorded trace is an element of the 'data' dataset of a series in this file (listed in 'segments'), stored in the same numeric type the original used; every other byte (headers, metadata trees, padding, samples no header describes) is in 'residual'. To rebuild: make a buffer of 'size' bytes; copy 'residual' into it run by run, in order, at the places 'residual_runs' gives; write each segment's samples at its place in the original's byte order. The SHA-256 of the result equals 'sha256'.",
+   "doc": "The recording this NWB file was converted from, kept so that it can be rebuilt byte for byte. Every byte of the original file is in exactly one of two places: a sample of a recorded trace is an element of the 'data' dataset of a series in this file (listed in 'segments'), stored in the same numeric type the original used; every other byte (headers, metadata trees, padding, samples no header describes) is in 'residual'. To rebuild: make a buffer of 'size' bytes; copy 'residual' into it run by run, in order, at the places 'residual_runs' gives; write each segment's samples at its place in the original's byte order. The SHA-256 of the result equals 'sha256'. A recording that is more than one file (a PatchMaster recording left unbundled by a crash: NAME.dat with NAME.pul, NAME.pgf, NAME.amp and others beside it) has the file that holds the samples described here, and each of the others whole in a CompanionFile group.",
    "attributes": [
     {
      "name": "file_name",
@@ -26,7 +26,7 @@
     {
      "name": "format",
      "dtype": "text",
-     "doc": "The kind of file: 'patchmaster-bundle' (HEKA PatchMaster .dat bundle), 'abf1' or 'abf2' (Axon Binary Format)."
+     "doc": "The kind of file: 'patchmaster-bundle' (HEKA PatchMaster .dat bundle), 'patchmaster-unbundled' (the .dat of a PatchMaster recording whose trees are separate files, each in a CompanionFile group), 'abf1' or 'abf2' (Axon Binary Format)."
     },
     {
      "name": "converter",
@@ -65,6 +65,46 @@
      "name": "segments",
      "neurodata_type_inc": "SampleSegments",
      "doc": "Where each series' samples sit in the original file."
+    },
+    {
+     "neurodata_type_inc": "CompanionFile",
+     "quantity": "*",
+     "doc": "The other files of the same recording, one group each, named by the file's name. None when the recording is one file."
+    }
+   ]
+  },
+  {
+   "neurodata_type_def": "CompanionFile",
+   "neurodata_type_inc": "NWBContainer",
+   "doc": "A file that belongs to the same recording as the original file and holds no samples of a series (a PatchMaster tree file such as NAME.pul), kept whole so that it can be rebuilt byte for byte: write 'bytes' to a file named 'file_name'. The SHA-256 of the result equals 'sha256'.",
+   "attributes": [
+    {
+     "name": "file_name",
+     "dtype": "text",
+     "doc": "The file's name, without its folder."
+    },
+    {
+     "name": "size",
+     "dtype": "int64",
+     "doc": "The file's size in bytes."
+    },
+    {
+     "name": "sha256",
+     "dtype": "text",
+     "doc": "SHA-256 of the file, in lowercase hexadecimal."
+    }
+   ],
+   "datasets": [
+    {
+     "name": "bytes",
+     "dtype": "uint8",
+     "dims": [
+      "num_bytes"
+     ],
+     "shape": [
+      null
+     ],
+     "doc": "Every byte of the file, in order, verbatim."
     }
    ]
   },

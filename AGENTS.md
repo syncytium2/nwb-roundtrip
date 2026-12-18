@@ -8,7 +8,8 @@ A converter from patch-clamp recordings (PatchMaster `.dat`, Axon `.abf`) to NWB
 trip: NWB converted back gives the original file byte for byte, with no byte exempt (Tony DeFazio, 2026-12-17:
 "Lossless means convert to nwb convert back to a new file that is byte identical to the original"; "no exceptions"
 and "every file of a PatchMaster recording reproduced" confirmed the same day). It is a tool for the community,
-separate from cerebro and callable from it, with a Python wrapper to come.
+separate from cerebro and callable from it. The Python wrapper is `python/nwb_roundtrip`: it runs the command and
+converts nothing itself; keep it that way, so there is one converter.
 
 ## Rules
 
@@ -56,6 +57,8 @@ version changes. Only public and simulated files go in it; never a recording of 
 ## Commands
 
 - `npm test`, `npx tsc --noEmit`.
+- `cd python && python3 -m unittest test_wrapper`: the Python wrapper on the fixture. Run it after changing what the
+  command prints or takes: the wrapper reads the SHA-256 and the restored path from the command's lines.
 - `node src/cli.ts verify FILE...`: round trip each file (`.dat`, `.abf`), keep nothing. `describe FILE...`: what convert would write.
 - `PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/abf_check.py FILE.abf...`: ABF files converted, rebuilt with h5py and
   compared sample for sample with pyABF. The sample files are the pyABF project's (`data/abfs/`, 83 files; on the Mac Mini

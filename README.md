@@ -101,6 +101,14 @@ No recording says which animal or cell it came from, and DANDI asks for both. `c
 or `--cell-id ELECTRODE=ID` once per electrode when the file has several. Each is written when given and left out
 when not; none is filled in ([the decision](docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md)).
 
+From Python (`pip install ./python`, or put `python/` on the path; it runs the command above and needs Node):
+
+```python
+import nwb_roundtrip as rt
+made = rt.convert("RECORDING.dat", utc_offset="-05:00")   # RECORDING.nwb, checked by rebuilding the original
+rt.restore(made.nwb, "COPY.dat")
+```
+
 An independent check in Python, sharing no code with the converter (needs `h5py` and `pynwb`):
 
 ```
@@ -129,7 +137,7 @@ python tools/restore_check.py RECORDING.nwb RECORDING.dat
 | NWB Inspector 0.7.2 | One critical finding on the fixture's file: no `Subject`. One best-practice violation: no `cell_id`. The rest are suggestions (experimenter, institution ...). None of these is in a PatchMaster file. The same on one ABF 1 file's |
 | DANDI's validator (`dandi validate`, dandi 0.82.0) | Run on the fixture's file and one ABF 2 file's (version 0.2.0), outside a Dandiset: two findings each, both about information a recording does not hold: no `Subject`, and no `cell_id` on the electrode. Version 0.3.0: with `--subject-id`, `--species`, `--sex`, `--age` and `--cell-id` given, the file made from one real PatchMaster recording draws no finding but "not inside a Dandiset" |
 | In a browser | Not done; the code runs under Node only so far |
-| Python wrapper | Not done |
+| Python wrapper | `python/nwb_roundtrip` (0.1.0): `convert`, `restore`, `verify`, `describe` and `version` from Python, each running the command, so the files are the command's. Standard library only; needs Node 24. Tested on the simulated fixture. Not on PyPI, and Node is not bundled |
 | Files larger than about 2 GB | Not tried; the file is read into memory whole |
 
 ## Where the readers come from

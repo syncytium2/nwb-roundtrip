@@ -5,12 +5,16 @@
 Shares no code with the converter: reads the NWB file with h5py, rebuilds the original from the byte map, and
 compares its SHA-256 with the one recorded (and with ORIGINAL's own bytes, when given). Then opens the file with
 pynwb, as any NWB user would, and prints what it finds. Exit status 0 only if every comparison holds.
+
+A recording of several files (a PatchMaster recording left unbundled by a crash) has its other files whole in
+CompanionFile groups: each is read out and its SHA-256 compared with the one recorded, and, when ORIGINAL (the .dat) is
+given, with the file of the same name beside ORIGINAL.
 """
-import hashlib, json, sys
+import hashlib, json, os, sys
 import h5py
 import numpy as np
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 def put(out, s, raw):
@@ -55,9 +59,23 @@ def read_map(f):
     return json.loads(text(m)), f["scratch/nwb_roundtrip_residual"][()]
 
 
+def companions(f):
+    """The other files of the recording, as (name, recorded SHA-256, bytes); none in a file of one original."""
+    text = lambda x: x.decode() if isinstance(x, bytes) else str(x)
+    out = []
+    if "general/original_file" in f:
+        for g in f["general/original_file"].values():
+            if isinstance(g, h5py.Group) and text(g.attrs.get("neurodata_type", "")) == "CompanionFile":
+                data = g["bytes"][()].tobytes()
+                assert len(data) == int(g.attrs["size"]), f"{text(g.attrs['file_name'])}: size does not match"
+                out.append((text(g.attrs["file_name"]), text(g.attrs["sha256"]), data))
+    return out
+
+
 def rebuild(path):
     with h5py.File(path, "r") as f:
         m, residual = read_map(f)
+        m["companions"] = companions(f)
         out = np.zeros(m["original"]["size"], dtype=np.uint8)
         residual = np.frombuffer(residual.tobytes(), dtype=np.uint8)
         at = 0
@@ -92,6 +110,17 @@ def main():
         same = original == rebuilt
         ok &= same
         print(f"  against {sys.argv[2]}: {'byte for byte identical' if same else 'DIFFERENT'}")
+    for name, recorded, data in m["companions"]:
+        got = hashlib.sha256(data).hexdigest()
+        same = got == recorded
+        ok &= same
+        line = f"  {name}: {len(data)} bytes read out with h5py; SHA-256 {got}: {'as recorded' if same else 'NOT the recorded ' + recorded}"
+        if len(sys.argv) > 2:
+            beside = os.path.join(os.path.dirname(sys.argv[2]), name)
+            same = os.path.exists(beside) and open(beside, "rb").read() == data
+            ok &= same
+            line += f"; against {beside}: {'byte for byte identical' if same else 'DIFFERENT or missing'}"
+        print(line)
     import warnings
     from pynwb import NWBHDF5IO
     with warnings.catch_warnings(record=True) as caught:
@@ -110,6 +139,9 @@ def main():
             if "original_file" in nwb.lab_meta_data:
                 o = nwb.lab_meta_data["original_file"]
                 print(f"    original_file ({type(o).__name__}): {o.file_name}, {o.size} bytes, {o.format}, by {o.converter}; segments table of {len(o.segments)} row(s)")
+                for c in o.children:
+                    if type(c).__name__ == "CompanionFile":
+                        print(f"      {c.name} ({type(c).__name__}): {c.file_name}, {c.size} bytes, {c.bytes.shape[0]} read")
             print(f"    first series in SI units: min {float(np.min(first.data[:]) * first.conversion + first.offset):.6g}, max {float(np.max(first.data[:]) * first.conversion + first.offset):.6g} {first.unit}")
     for w in caught:
         print(f"  pynwb warning: {w.category.__name__}: {str(w.message)[:200]}")

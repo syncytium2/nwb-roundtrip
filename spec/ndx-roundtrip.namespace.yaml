@@ -1,11 +1,11 @@
-# The namespace of the ndx-roundtrip NWB extension, version 0.1.0. This file is JSON, which is also YAML: load it with
+# The namespace of the ndx-roundtrip NWB extension, version 0.2.0. This file is JSON, which is also YAML: load it with
 # pynwb.load_namespaces or read it as it is. nwb-roundtrip stores the same text inside every file it writes.
 {
  "namespaces": [
   {
    "name": "ndx-roundtrip",
-   "version": "0.1.0",
-   "doc": "For NWB files from which the original recording can be rebuilt byte for byte: where every byte of the original is (OriginalFile, SampleSegments), and amplifier settings acquisition programs store that NWB core has no field for (RoundtripVoltageClampSeries, RoundtripCurrentClampSeries). Written by nwb-roundtrip.",
+   "version": "0.2.0",
+   "doc": "For NWB files from which the original recording can be rebuilt byte for byte: where every byte of the original is (OriginalFile, SampleSegments), the other files of a recording that is more than one file (CompanionFile), and amplifier settings acquisition programs store that NWB core has no field for (RoundtripVoltageClampSeries, RoundtripCurrentClampSeries). Written by nwb-roundtrip.",
    "author": [
     "Tony DeFazio"
    ],

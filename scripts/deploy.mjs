@@ -100,7 +100,8 @@ function served(url, pin, file = "") {
 async function verify(url) {
   for (let k = 0; k < 36; k++) {
     const pin = k >= 6 ? viaCloudflareDns(url) ?? "" : "";
-    if (served(url, pin) === pageSha && SERVED.every((f) => served(url, pin, f) === shas[f])) return pin ? " (asked through Cloudflare's resolver: this computer's DNS cache is stale)" : "";
+    // the page is asked for at "/": Cloudflare answers /index.html with a redirect to it
+    if (SERVED.every((f) => served(url, pin, f === "index.html" ? "" : f) === shas[f])) return pin ? " (asked through Cloudflare's resolver: this computer's DNS cache is stale)" : "";
     await new Promise((res) => setTimeout(res, 5000));
   }
   fail(`${url} is not serving these files, byte for byte, after 3 minutes: ${SERVED.join(", ")}`);

@@ -110,4 +110,8 @@ version changes. Only public and simulated files go in it; never a recording of 
   several files ORIGINAL is the `.dat`; the parts are compared with the files beside it.
 - A PatchMaster recording left as separate files: `convert`, `describe` and `verify` take its `.dat` and find the parts
   beside it; `restore FILE.nwb -o FOLDER` writes them all.
+- `node src/cli.ts export FILE.nwb... --out-dir FOLDER`: ABF files from any NWB file (`src/exportAbf.ts`; the rule:
+  `docs/adr/2026-12-19-6ba4-an-nwb-file-is-exported-to-abf-for-programs-that-read-abf-as.md`). Never call it lossless or a restore. After
+  changing it: `PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/export_check.py FILE.nwb ABF...` (wants `neo` in that
+  environment), on files from several labs; the README names the dandisets.
 - `~/.venvs/nwb/bin/pynwb-validate FILE.nwb`, `~/.venvs/nwb/bin/nwbinspector FILE.nwb`.

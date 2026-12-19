@@ -190,6 +190,46 @@ with the same name and one of PatchMaster's extensions (`.pul`, `.pgf`, `.amp`, 
 any other file of that name is left out and listed. The `.pul` must be there: without it nothing says where a trace's
 samples are. `restore_check.py` compares each part with the file of the same name beside the `.dat` it is given.
 
+## NWB to ABF, for programs that read ABF
+
+`export` makes ABF files from an NWB file, whoever wrote it, so that analysis code written for ABF can open public data.
+**This is not the round trip.** The ABF files are new, they leave things out, and each says in its comment that it was made
+from NWB and is not an original. If the NWB file was made by this program, `restore` gives the real original back instead.
+
+```
+node src/cli.ts export FILE.nwb --out-dir FOLDER
+```
+
+One NWB file becomes one ABF for each run of sweeps with the same rate, length, channels and stimulus. A command made of
+steps goes in the ABF's epoch table; any other command is a channel named `Cmd`. Beside each ABF a `.json` file says which
+series are in it, how far any sample was changed, and what was left out. The export stops and asks when the file leaves
+something open:
+
+- `--samples integers|floats`, when 16-bit integers would round the samples. It gives the largest change each would make.
+  Integers go in an ABF 1.83 file, which older programs read too; floats go in an ABF 2 file.
+- `--short-sweeps keep|leave-out`, when sweeps stopped early and the NWB file fills them with NaN.
+- `--stored-unit "KEY=mV"` or `--units-as-stated`, when the file states a unit its numbers cannot be in.
+- `--link-by-name` or `--no-link`, when only their names say which stimulus goes with which recording.
+
+Run on 2026-12-19 on one file from each of eleven DANDI dandisets and read back with pyABF 2.3.8 and Neo 0.14.6
+(`tools/export_check.py`: every sample, the rate, the units, the sweeps' starts, and each command in the epoch table):
+
+| Dandiset | Sweeps | ABF files | What it asked | Agrees in pyABF and Neo |
+|---|---|---|---|---|
+| 000008 | 80 | 3 | the unit; integers or floats | yes, either way |
+| 000025 | 191 | 44 | nothing | yes |
+| 000043 | 46 | 7 | nothing | yes |
+| 000148 | 43 | 6 | nothing | yes |
+| 000292 | 14 | 1 | nothing | yes |
+| 000934 | 83 | 48 | sweeps that stopped early; integers or floats | yes, either way |
+| 001281 | 13 | 1 | the unit | yes |
+| 001545 | 16 | 1 | the unit | yes |
+| 001750 | 28 | 1 | integers or floats | yes, either way |
+| 001789 | 6 | 1 | stimuli linked by name only | yes |
+| 002134 | none | none | refused: it holds no patch-clamp series | |
+
+Not tried: Clampfit, or any reader but those two. Not done: PatchMaster `.dat` files from NWB, and the export in the page.
+
 ## What is and is not done
 
 | | State |

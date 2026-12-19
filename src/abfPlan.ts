@@ -76,6 +76,20 @@ export function planAbf(bytes: Uint8Array): { plan: Plan; abf: AbfLayout } {
       });
     }
   }
+  // a unit is carried as the file states it; a current no patch-clamp amplifier passes is remarked on, not changed
+  const samples = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const remarks = [...abf.flags];
+  for (const c of abf.channels) {
+    if (kinds[c.index].si.kind !== "A") continue;
+    let most = 0;
+    for (const sweep of abf.sweeps) for (let i = 0; i < sweep.samples; i++) {
+      const o = sweep.offset + (i * nch + c.index) * abf.bytesPerSample;
+      const x = Math.abs((abf.float ? samples.getFloat32(o, true) : samples.getInt16(o, true)) * c.factor + c.offset);
+      if (x > most) most = x;
+    }
+    most *= kinds[c.index].si.si;
+    if (most > 1e-6) remarks.push(`Channel "${c.name}" is in "${c.unit}" in the file and reaches ${+most.toPrecision(2)} A, more than a patch-clamp recording holds: the unit set in Clampex may be wrong. It is written as the file states it.`);
+  }
   // the command of each output whose epoch table decides it; the table itself and the reason, for every output
   const stimulus: StimulusPlan[] = [];
   const outputs: Record<string, unknown>[] = [];
@@ -135,10 +149,10 @@ export function planAbf(bytes: Uint8Array): { plan: Plan; abf: AbfLayout } {
   };
   const plan: Plan = {
     format: abf.version === 1 ? "abf1" : "abf2",
-    summary: `Axon ABF ${abf.versionText} recording${abf.creator ? ` written by ${abf.creator}` : ""}, ${modeName(abf.mode)}, ${abf.sweeps.length} sweep(s) of ${nch} channel(s)${abf.protocolPath ? `, protocol ${abf.protocolPath}` : ""}.${abf.flags.length ? " " + abf.flags.join(" ") : ""}`,
+    summary: `Axon ABF ${abf.versionText} recording${abf.creator ? ` written by ${abf.creator}` : ""}, ${modeName(abf.mode)}, ${abf.sweeps.length} sweep(s) of ${nch} channel(s)${abf.protocolPath ? `, protocol ${abf.protocolPath}` : ""}.${remarks.length ? " " + remarks.join(" ") : ""}`,
     start: abf.start,
     deviceDescription: `Digitizer and amplifier(s) as the ABF ${abf.versionText} header describes them. The whole header (protocol, epochs, telegraphs, tags) is carried verbatim. What it says of the stimulus is in /general/stimulus.`,
-    electrodes, series, stimulus, stimulusNotes, annotations, pairing,
+    remarks, electrodes, series, stimulus, stimulusNotes, annotations, pairing,
     residualNote: "the ABF header and its sections (protocol, channels, epochs, strings, synch array, tags and the rest), padding, and any samples the header does not account for",
   };
   return { plan, abf };

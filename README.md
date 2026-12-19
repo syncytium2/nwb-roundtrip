@@ -9,7 +9,8 @@ The page: https://nwb-roundtrip.tonydefazio.com
 The NWB file records the original's SHA-256, and `convert` rebuilds the original from the file it has just written
 and compares before it reports success. A conversion that cannot be reversed exactly is an error, not a warning.
 
-**State, 2026-12-18: version 0, an early version, not yet public.** PatchMaster recordings (`.dat`, and the
+**State, 2026-12-19: version 0.7.0, public and early. No one outside the project has reviewed it yet; a reviewer can
+start at [docs/review.md](docs/review.md).** PatchMaster recordings (`.dat`, and the
 separate files a crash leaves) and Axon `.abf` files (ABF 1 and ABF 2) round-trip. See "What is and is not done"
 below before relying on it.
 
@@ -128,6 +129,7 @@ npm install
 node src/cli.ts convert RECORDING.dat --utc-offset -05:00     # writes RECORDING.nwb, checks the round trip
 node src/cli.ts convert RECORDING.abf --time-zone America/New_York   # Axon files, ABF 1 or ABF 2; the offset from the place and date
 node src/cli.ts scan *.dat *.abf -o FIXES.json                # what each file needs from you first, with the choices
+node src/cli.ts convert *.abf --out-dir NWB --time-zone America/New_York --unpaired   # a batch now, saying nothing of which stimulus drove which response
 node src/cli.ts convert *.dat *.abf --out-dir NWB --fixes FIXES.json   # a batch: nothing is converted until every flag has a fix
 node src/cli.ts describe *.abf                                # what convert would write, and what the file leaves unsaid
 node src/cli.ts restore RECORDING.nwb -o COPY.dat             # the original, byte for byte
@@ -152,7 +154,7 @@ the options; fill in each `"fix"`, then `convert FILE... --fixes FIXES.json`). L
 make (`"skip"`), never something the batch does on its own. What version 0 leaves out of the NWB file (a command
 waveform for a ramp, say) is listed per file as "as it is" and needs no choice.
 
-A A file that holds no date at all (some old ABF files) is refused
+A file that holds no date at all (some old ABF files) is refused
 until `--start YYYY-MM-DDTHH:MM:SS` gives one; `--start` is never used for a file that has its own.
 
 No recording says which animal or cell it came from, and DANDI asks for both. `convert` takes them as given:
@@ -241,7 +243,7 @@ Not tried: Clampfit, or any reader but those two. Not done: PatchMaster `.dat` f
 | ABF: sweep start times | From the file's synch array where it has one. A file without one does not say when its sweeps began: they are placed end to end and each series says so (4 of the 83). Checked by hand on two files against the protocol's start-to-start interval, not against another reader |
 | ABF: which clamp | `VoltageClampSeries` or `CurrentClampSeries` only where the amplifier telegraphed its mode to Clampex. Otherwise `PatchClampSeries` (the unit says current or voltage, the file does not say which clamp), or `TimeSeries` for a channel in neither amperes nor volts (temperature, pressure) |
 | ABF 1 before version 1.6 (short header) | Round trip works (4 files). A gain telegraphed by the amplifier is not read for these: where the field sits in the short header is not confirmed. Each file's description says so |
-| ABF: the command | An ABF file stores the table Clampex made the command from, not the command. Every output's epoch table is written in `/general/stimulus`, as stored. A command waveform is made from it (`/stimulus/presentation`, one `TimeSeries` per sweep and output, said to be made and not recorded) only for step protocols with sweeps of one length, no user list and no alternating outputs; otherwise the reason is given ([the decision](docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md), proposed). On pyABF's 83 files the 1,341 command series made agree with pyABF's `sweepC`; on three voltage-clamp files the recorded current jumps 2 to 3 samples after each step. Not checked against Clampex. Ramps and trains are not made into waveforms. A command is not paired with a response: the file does not say which input recorded the cell an output drove |
+| ABF: the command | An ABF file stores the table Clampex made the command from, not the command. Every output's epoch table is written in `/general/stimulus`, as stored. A command waveform is made from it (`/stimulus/presentation`, one `TimeSeries` per sweep and output, said to be made and not recorded) only for step protocols with sweeps of one length, no user list and no alternating outputs; otherwise the reason is given ([the decision](docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md)). On pyABF's 83 files the 1,341 command series made agree with pyABF's `sweepC`; on three voltage-clamp files the recorded current jumps 2 to 3 samples after each step. Not checked against Clampex. Ramps and trains are not made into waveforms. A command is not paired with a response: the file does not say which input recorded the cell an output drove |
 | ABF: tags | Written as an `AnnotationSeries` (`/acquisition/tags`), time and comment. The 31 tags in 10 of the 83 files agree with pyABF's, but for one ABF 1 file with four channels where pyABF's tag time is half of what the header's synch time unit gives; `tools/abf_check.py` says how it allows for that |
 | ABF: the stimulus file, telegraphed capacitance as NWB fields | Not done. All are in the residual, verbatim. Per-channel telegraph values are in each series' `comments` |
 | PatchMaster: stimulus as NWB stimulus series | Not done. The stimulus tree is in the residual, verbatim, not decoded |

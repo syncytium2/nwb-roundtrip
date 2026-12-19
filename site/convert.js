@@ -151,7 +151,7 @@ function pairRows(p, pairs) {
 
 // src/batch.ts
 function acceptedAsIs(plan) {
-  const said = [];
+  const said = [...plan.remarks ?? []];
   try {
     const outputs = JSON.parse((plan.stimulusNotes ?? "").replace(/^[^\n]*\n/, ""));
     for (const o of outputs) if (o.commandSeries.startsWith("none: ")) said.push(`${o.output} "${o.name}": the NWB file has the epoch table and no command waveform (${o.commandSeries.slice(6)})`);
@@ -32866,6 +32866,19 @@ function planAbf(bytes) {
       });
     }
   }
+  const samples = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const remarks = [...abf.flags];
+  for (const c of abf.channels) {
+    if (kinds[c.index].si.kind !== "A") continue;
+    let most = 0;
+    for (const sweep of abf.sweeps) for (let i = 0; i < sweep.samples; i++) {
+      const o = sweep.offset + (i * nch + c.index) * abf.bytesPerSample;
+      const x = Math.abs((abf.float ? samples.getFloat32(o, true) : samples.getInt16(o, true)) * c.factor + c.offset);
+      if (x > most) most = x;
+    }
+    most *= kinds[c.index].si.si;
+    if (most > 1e-6) remarks.push(`Channel "${c.name}" is in "${c.unit}" in the file and reaches ${+most.toPrecision(2)} A, more than a patch-clamp recording holds: the unit set in Clampex may be wrong. It is written as the file states it.`);
+  }
   const stimulus = [];
   const outputs = [];
   const starts = [];
@@ -32933,9 +32946,10 @@ function planAbf(bytes) {
   };
   const plan = {
     format: abf.version === 1 ? "abf1" : "abf2",
-    summary: `Axon ABF ${abf.versionText} recording${abf.creator ? ` written by ${abf.creator}` : ""}, ${modeName(abf.mode)}, ${abf.sweeps.length} sweep(s) of ${nch} channel(s)${abf.protocolPath ? `, protocol ${abf.protocolPath}` : ""}.${abf.flags.length ? " " + abf.flags.join(" ") : ""}`,
+    summary: `Axon ABF ${abf.versionText} recording${abf.creator ? ` written by ${abf.creator}` : ""}, ${modeName(abf.mode)}, ${abf.sweeps.length} sweep(s) of ${nch} channel(s)${abf.protocolPath ? `, protocol ${abf.protocolPath}` : ""}.${remarks.length ? " " + remarks.join(" ") : ""}`,
     start: abf.start,
     deviceDescription: `Digitizer and amplifier(s) as the ABF ${abf.versionText} header describes them. The whole header (protocol, epochs, telegraphs, tags) is carried verbatim. What it says of the stimulus is in /general/stimulus.`,
+    remarks,
     electrodes,
     series,
     stimulus,
@@ -32949,7 +32963,7 @@ function planAbf(bytes) {
 
 // src/nwb.ts
 var TOOL = "nwb-roundtrip";
-var VERSION = "0.6.2";
+var VERSION = "0.7.0";
 var NDX = "ndx-roundtrip";
 var REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 var ORIGINAL = "general/original_file";

@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { readAbf } from "../src/abf.ts";
 import { planAbf, siOf } from "../src/abfPlan.ts";
+import { acceptedAsIs } from "../src/batch.ts";
 import { residualRanges } from "../src/byteMap.ts";
 import { nwbToOriginal, refusePerson, sha256, toNwb } from "../src/nwb.ts";
 
@@ -126,6 +127,17 @@ describe("ABF layout", () => {
     const { plan } = planAbf(abf1({ synch: false }));
     expect(plan.series[2].comments.startTimeFromFile).toBe(false);
     expect(plan.series[2].description).toMatch(/does not say when this sweep began/);
+  });
+
+  it("a file cut short, and a current no patch-clamp recording holds, are said to the person converting and change nothing", () => {
+    const whole = abf1();
+    expect(acceptedAsIs(planAbf(whole).plan).join(" ")).not.toMatch(/cut short|more than a patch-clamp/);
+    expect(acceptedAsIs(planAbf(whole.slice(0, 12 * 512 + 20)).plan).join(" ")).toMatch(/counts 30 samples and the file holds 10 .*cut short/);
+    ascii(whole, 602 + 8, "A", 8);
+    const { plan } = planAbf(whole);
+    expect(acceptedAsIs(plan).join(" ")).toMatch(/Channel "IN 1" is in "A" .*more than a patch-clamp recording holds/);
+    expect(plan.summary).toMatch(/more than a patch-clamp recording holds/);
+    expect(plan.series[0].conversion).toBeCloseTo(10 / 32768 / 0.0025, 6);
   });
 
   it("a date that is not a date gives no start", () => {

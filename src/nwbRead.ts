@@ -1,0 +1,105 @@
+// The patch-clamp series of any NWB file, whoever wrote it, as the file states them. Nothing is corrected here.
+
+import { h5wasm } from "./platform.ts";
+
+type H5File = InstanceType<typeof h5wasm.File>;
+type H5Group = InstanceType<typeof h5wasm.Group>;
+type H5Dataset = InstanceType<typeof h5wasm.Dataset>;
+export type Samples = Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array;
+
+export interface NwbSeries {
+  path: string;
+  name: string;
+  role: "response" | "stimulus";
+  /** neurodata_type. */
+  type: string;
+  /** As stated: "volts" or "amperes". */
+  unit: "volts" | "amperes";
+  conversion: number;
+  offset: number;
+  /** Samples per second. */
+  rate: number;
+  /** Seconds from the file's reference time; null when the file gives none. */
+  start: number | null;
+  sweep: number | null;
+  /** The electrode's path, or null when the file links none. */
+  electrode: string | null;
+  /** stimulus_description, empty when it says nothing ("N/A"). */
+  protocol: string;
+  data: Samples;
+}
+
+export interface NwbIcephys {
+  /** timestamps_reference_time, or session_start_time: ISO 8601 as the file has it. */
+  reference: string;
+  identifier: string;
+  /** True when this tool wrote the file, so that it holds its original. */
+  holdsOriginal: boolean;
+  series: NwbSeries[];
+  /** What is not exported, and why, a line each. */
+  leftOut: string[];
+}
+
+/** The first value of a scalar, or of an array of one, which some writers use instead. */
+function one(v: unknown): unknown {
+  return v !== null && typeof v === "object" && "length" in v ? (v as ArrayLike<unknown>)[0] : v;
+}
+const number = (v: unknown): number | null => {
+  const x = one(v);
+  return typeof x === "number" ? x : typeof x === "bigint" ? Number(x) : null;
+};
+const string = (v: unknown): string => { const x = one(v); return typeof x === "string" ? x : ""; };
+
+/** Where a link leads, or the path itself when it is not a soft link. */
+function target(f: H5File, path: string): string | null {
+  const parent = path.slice(0, path.lastIndexOf("/")), leaf = path.slice(path.lastIndexOf("/") + 1);
+  if (!(f.get(parent) as H5Group).keys().includes(leaf)) return null;
+  try { return f.get_link(path) || path; } catch { return path; }
+}
+
+const RESPONSES = ["VoltageClampSeries", "CurrentClampSeries", "IZeroClampSeries"];
+const STIMULI = ["VoltageClampStimulusSeries", "CurrentClampStimulusSeries"];
+
+export async function readIcephys(path: string): Promise<NwbIcephys> {
+  await h5wasm.ready;
+  const f = new h5wasm.File(path, "r");
+  try {
+    const text = (p: string) => string((f.get(p) as H5Dataset | null)?.value);
+    if (!f.get("session_start_time")) throw new Error("not an NWB 2 file: it has no session_start_time");
+    const series: NwbSeries[] = [], leftOut: string[] = [];
+    const others = new Map<string, number>();
+    for (const [where, role, types] of [["acquisition", "response", RESPONSES], ["stimulus/presentation", "stimulus", STIMULI]] as const) {
+      const g = f.get(where) as H5Group | null;
+      if (!g) continue;
+      for (const name of g.keys()) {
+        const p = `${where}/${name}`;
+        const s = f.get(p) as H5Group | null;
+        const type = string(s?.attrs?.neurodata_type?.value) || "object with no type";
+        if (!types.includes(type)) { others.set(`/${where}: ${type}`, (others.get(`/${where}: ${type}`) ?? 0) + 1); continue; }
+        const no = (why: string) => leftOut.push(`/${p}: ${why}`);
+        const d = f.get(`${p}/data`) as H5Dataset | null, t = f.get(`${p}/starting_time`) as H5Dataset | null;
+        if (!d) { no("it has no data"); continue; }
+        if (!t) { no("it gives a time for each sample and no sampling rate; an ABF has one rate"); continue; }
+        if (d.shape?.length !== 1) { no(`its data have ${d.shape?.length} dimensions, not one`); continue; }
+        const rate = number(t.attrs.rate?.value), unit = string(d.attrs.unit?.value);
+        if (rate === null || !(rate > 0)) { no("it states no sampling rate"); continue; }
+        if (unit !== "volts" && unit !== "amperes") { no(`its unit is "${unit}", not volts or amperes`); continue; }
+        const data = d.value;
+        if (!ArrayBuffer.isView(data) || data instanceof BigInt64Array || data instanceof BigUint64Array || data instanceof DataView) { no(`its samples (${String(d.dtype)}) are not numbers this reader takes`); continue; }
+        if ((data as Samples).length === 0) { no("it has no samples"); continue; }
+        const start = number(t.value), protocol = string(s!.attrs.stimulus_description?.value).trim();
+        series.push({
+          path: `/${p}`, name, role, type, unit, rate, data: data as Samples,
+          conversion: number(d.attrs.conversion?.value) ?? 1, offset: number(d.attrs.offset?.value) ?? 0,
+          start: start !== null && Number.isFinite(start) ? start : null,
+          sweep: number(s!.attrs.sweep_number?.value), electrode: target(f, `${p}/electrode`),
+          protocol: /^(n\/?a|none|placeholder|)$/i.test(protocol) ? "" : protocol,
+        });
+      }
+    }
+    for (const [what, n] of others) leftOut.push(`${what}, ${n} of them: not a patch-clamp series`);
+    return { reference: text("timestamps_reference_time") || text("session_start_time"), identifier: text("identifier"), holdsOriginal: !!f.get("general/original_file"), series, leftOut };
+  } finally {
+    f.close();
+  }
+}

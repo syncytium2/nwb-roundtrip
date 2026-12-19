@@ -6,6 +6,7 @@
 //   nwb-roundtrip scan FILE... [-o FIXES.json]     what each file needs from you before it can be converted, and the choices
 //       [--subject-id ID] [--species "Mus musculus"] [--sex M|F|U|O] [--age P60D] [--cell-id ID | --cell-id ELECTRODE=ID ...]
 //   nwb-roundtrip restore FILE.nwb [-o OUT]
+//   nwb-roundtrip export FILE.nwb... [--out-dir FOLDER]     ABF files made from any NWB file, for programs that read ABF; not originals
 //   nwb-roundtrip describe FILE...      what convert would write: the series, their types and units, and what the file leaves unsaid
 //   nwb-roundtrip verify FILE... [--report REPORT.md]        convert each to a temporary NWB, rebuild, compare; nothing is kept
 //   nwb-roundtrip --version
@@ -20,6 +21,8 @@ import { residualRanges } from "./byteMap.ts";
 import { acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
 import { canPair, layoutOf, type Pair } from "./pairing.ts";
 import { companionsBeside } from "./companions.ts";
+import { exportAbf, type ExportChoices } from "./exportAbf.ts";
+import { readIcephys } from "./nwbRead.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
 
 const args = process.argv.slice(2);
@@ -38,6 +41,10 @@ const USAGE = `usage:
       [--subject-id ID] [--species "Mus musculus"] [--sex M|F|U|O] [--age P60D]
       [--cell-id ID | --cell-id ELECTRODE=ID ...]     written as given; left out when not given
   ${TOOL} restore FILE.nwb [-o OUT]
+  ${TOOL} export FILE.nwb... [--out-dir FOLDER]
+      ABF files made from any NWB file, for programs that read ABF. They are new files, not originals, and say so.
+      It asks only what the file leaves open: [--samples integers|floats] [--short-sweeps keep|leave-out]
+      [--stored-unit "KEY=mV" ... | --units-as-stated] [--link-by-name | --no-link]
   ${TOOL} describe FILE...
   ${TOOL} verify FILE... [--report REPORT.md]
   ${TOOL} --version
@@ -70,6 +77,11 @@ const gzip = Number(flag("--gzip") ?? 4);
 const subject = { id: flag("--subject-id"), species: flag("--species"), sex: flag("--sex"), age: flag("--age") };
 const cellIdArgs: string[] = [];
 for (let c = flag("--cell-id"); c !== undefined; c = flag("--cell-id")) cellIdArgs.push(c);
+const lone = (name: string) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
+const samples = flag("--samples"), shortSweeps = flag("--short-sweeps");
+const unitsAsStated = lone("--units-as-stated"), linkByName = lone("--link-by-name"), noLink = lone("--no-link");
+const storedUnits: string[] = [];
+for (let u = flag("--stored-unit"); u !== undefined; u = flag("--stored-unit")) storedUnits.push(u);
 const [command, ...files] = args;
 if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
   console.error(`--utc-offset wants the form -05:00, not "${utcOffset}"`);
@@ -96,13 +108,66 @@ if (start !== undefined && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/.test(star
   console.error(`--start wants the form 2021-06-29T14:03:00, not "${start}"`);
   process.exit(2);
 }
-if (!command || files.length === 0 || !["convert", "scan", "restore", "verify", "describe"].includes(command) || !(gzip >= 0 && gzip <= 9)) {
+if (!command || files.length === 0 || !["convert", "scan", "restore", "export", "verify", "describe"].includes(command) || !(gzip >= 0 && gzip <= 9)) {
   console.error(USAGE);
   process.exit(2);
 }
 const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
 
-if (command === "describe") {
+if (command === "export") {
+  if (samples !== undefined && samples !== "integers" && samples !== "floats") fail(`--samples is integers or floats, not "${samples}"`);
+  if (shortSweeps !== undefined && shortSweeps !== "keep" && shortSweeps !== "leave-out") fail(`--short-sweeps is keep or leave-out, not "${shortSweeps}"`);
+  if (unitsAsStated && storedUnits.length) fail("give --stored-unit or --units-as-stated, not both");
+  if (linkByName && noLink) fail("give --link-by-name or --no-link, not both");
+  if (storedUnits.some((u) => !/^.+=\w+$/.test(u))) fail('--stored-unit wants "KEY=mV", the key as the question gives it');
+  const choices: ExportChoices = {
+    ...(samples ? { samples: samples as "integers" | "floats" } : {}), ...(shortSweeps ? { shortSweeps: shortSweeps as "keep" | "leave-out" } : {}),
+    ...(unitsAsStated ? { units: "as-stated" as const } : storedUnits.length ? { units: Object.fromEntries(storedUnits.map((u) => [u.slice(0, u.lastIndexOf("=")), u.slice(u.lastIndexOf("=") + 1)])) } : {}),
+    ...(linkByName ? { links: "by-name" as const } : noLink ? { links: "none" as const } : {}),
+  };
+  // as with convert: every file is looked at before anything is written, and an open question in any stops them all
+  const look = async (file: string) => {
+    const nwb = await readIcephys(file);
+    return { holdsOriginal: nwb.holdsOriginal, ...exportAbf(nwb, { name: basename(file), sha256: sha256(new Uint8Array(readFileSync(file))) }, choices, { name: TOOL, version: VERSION }) };
+  };
+  let open = 0, failed = 0;
+  for (const file of files) {
+    try {
+      const r = await look(file);
+      if ("questions" in r) {
+        open++;
+        console.error(`${file}`);
+        for (const q of r.questions) console.error(`  FLAG    ${q.flag}: ${q.says}\n${q.options.map((o) => `      - ${o}`).join("\n")}`);
+        continue;
+      }
+      const dir = outDir ?? dirname(file);
+      for (const x of r.files) for (const n of [x.name, x.name.replace(/abf$/, "json")]) if (existsSync(join(dir, n))) throw new Error(`${join(dir, n)} exists; it is not replaced`);
+    } catch (e) {
+      failed++;
+      console.error(`${file}\n  cannot be exported: ${(e as Error).message}`);
+    }
+  }
+  if (open || failed) {
+    console.error(`${TOOL} ${VERSION}: nothing was written.${open ? ` ${open} of ${files.length} file(s) need your choice first; the options are above.` : ""}`);
+    process.exit(2);
+  }
+  const dir = (file: string) => outDir ?? dirname(file);
+  if (outDir !== undefined) mkdirSync(outDir, { recursive: true });
+  for (const file of files) {
+    const r = await look(file);
+    if ("questions" in r) continue;
+    for (const x of r.files) {
+      writeFileSync(join(dir(file), x.name), x.bytes, { flag: "wx" });
+      writeFileSync(join(dir(file), x.name.replace(/abf$/, "json")), JSON.stringify(x.about, null, 2) + "\n", { flag: "wx" });
+    }
+    console.log(`${TOOL} ${VERSION}: ${file} -> ${r.files.length} ABF file(s) in ${dir(file)}, each with a .json that says what is in it`);
+    console.log(`  made from the NWB file; not originals. Samples: ${[...new Set(r.files.map((x) => x.about.samples))].join("; ")}`);
+    if (r.holdsOriginal) console.log(`  this NWB file holds its original recording: "${TOOL} restore ${file}" gives that back, byte for byte`);
+    for (const l of r.leftOut.slice(0, 10)) console.log(`  left out: ${l}`);
+    if (r.leftOut.length > 10) console.log(`  left out: ${r.leftOut.length - 10} more`);
+  }
+  process.exit(0);
+} else if (command === "describe") {
   console.log(`${TOOL} ${VERSION} describe: ${files.length} file(s)`);
   let failed = 0;
   for (const file of files) {

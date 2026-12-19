@@ -1,6 +1,6 @@
 # ADR 2026-12-19-6ba4: An NWB file is exported to ABF for programs that read ABF, as a new file that is not the original and says so
 
-Status: Proposed, 2026-12-19
+Status: Accepted, 2026-12-19
 
 ## Context
 

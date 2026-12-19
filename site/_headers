@@ -11,3 +11,6 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /index.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/convert.js
+  Content-Security-Policy: default-src 'none'; script-src 'wasm-unsafe-eval'
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

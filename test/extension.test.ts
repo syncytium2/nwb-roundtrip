@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { extensionFields } from "../src/datAmp.ts";
 import { howToRebuild, nwbToOriginal, SCRIPT_MARK, toNwb, VERSION } from "../src/nwb.ts";
-import { inlineScripts, pagePolicy, statedPolicy } from "../src/pagePolicy.ts";
+import { inlineScripts, pagePolicy, statedPolicy, WORKER_POLICY } from "../src/pagePolicy.ts";
 
 const root = join(import.meta.dirname, "..");
 const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-ext-"));
@@ -26,6 +26,11 @@ describe("what states the version", () => {
     expect(inlineScripts(page).length).toBe(2);
     expect(statedPolicy(page)).toBe(pagePolicy(page));
     expect(/<(?:script|img|link|iframe)[^>]+(?:src|href)="https?:/.test(page)).toBe(false);
+  });
+  it("the converter the page runs (site/convert.js) is sent with its own policy, which lets it load nothing", () => {
+    const headers = readFileSync(join(root, "site", "_headers"), "utf8");
+    expect(headers).toContain(`/convert.js\n  Content-Security-Policy: ${WORKER_POLICY}\n`);
+    expect(WORKER_POLICY.startsWith("default-src 'none';")).toBe(true);
   });
 });
 

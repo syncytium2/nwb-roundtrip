@@ -50,11 +50,17 @@ then make it round-trip.
 
 ## The page
 
-`site/index.html` is the converter's public page, at https://nwb-roundtrip.tonydefazio.com, one file with no build, in the house style of Tony's other sites as
+`site/index.html` is the converter's public page, at https://nwb-roundtrip.tonydefazio.com, in the house style of Tony's other sites as
 cerebro's pages have it (dark first, the shared top bar, the same colors and type; cerebro `src/app/styles.css` and
 `SiteBar.tsx`). It states the version in two places, and a test fails when they are not the converter's. Change it with
 `docs/validation.md` and the README when what is checked changes, and look at it in a browser, dark, light and at a
 phone's width.
+
+The page runs the converter itself (`docs/adr/2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md`):
+a recording, its NWB file and the file converted back, side by side, first the simulated fixture
+(`site/demo/simulated-lp.dat`), then a file the visitor chooses. `src/page.ts` is the worker, built into
+`site/convert.js` by `npm run build:page`; commit the build with the change, or `test/page.test.ts` fails. Only
+`src/platform.ts` and `src/platform.browser.ts` differ between Node and the page: keep everything else free of Node.
 
 It is served by the estate's method (ADR 07c1), as cerebro's site is: a Cloudflare Worker that only serves the folder
 `site/` (`wrangler.jsonc`), never GitHub Pages. `npm run deploy` (`-- --dry-run` stops before the upload) deploys the
@@ -62,8 +68,8 @@ commit `origin/main` points at: tests, gates, `node scripts/site-check.mjs OUTDI
 dark, light, a phone's width, no console error, no request to another address), upload, both addresses compared with the
 file byte for byte, `DEPLOYED.md` written and pushed. **Only on Tony's go-ahead, each deploy its own.** Never a bare
 `wrangler deploy`. The page's Content Security Policy names its two scripts by SHA-256 (`src/pagePolicy.ts`): after
-changing a script in the page, the test says what the policy must become. `site/` holds the page, its icon and
-`_headers`, and nothing else; no recording goes there.
+changing a script in the page, the test says what the policy must become. `site/` holds the page, its icon,
+`_headers`, `convert.js` and `demo/simulated-lp.dat`, and nothing else; no real recording goes there.
 
 ## The demonstration
 

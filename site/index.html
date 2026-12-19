@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-VRD7QAdXQRK2H1P59Q0e6GAFheacE5tYx/nXXQXEDn8='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-4qWZhMOLCcyF8nUN0+77KcybgRyaqJwBeR/rUeNZj44='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nwb-roundtrip: patch-clamp recordings to NWB and back, byte for byte</title>
@@ -54,6 +54,45 @@
   table.checks td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .ok { color: var(--ok); white-space: nowrap; } .flag { color: var(--flag); }
   footer { margin-top: 28px; padding-top: 8px; border-top: 1px solid var(--line); }
+  /* the flow: the recording, its NWB file, the file converted back */
+  .flow { margin: 12px 0 18px; }
+  .flowbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+  .flowbar .what { flex: 1 1 320px; }
+  .load { display: inline-block; font-weight: 600; color: #fff; background: var(--accent); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  :root[data-theme="light"] .load { color: #fff; }
+  .load:hover { filter: brightness(1.1); }
+  .load:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .load input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .panels { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr) 22px minmax(0, 1fr); align-items: stretch; }
+  .arrow { align-self: center; text-align: center; color: var(--muted); font-size: 1.4em; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 10px; min-width: 0; transition: opacity 0.2s; }
+  .panel.waiting { opacity: 0.45; }
+  .panel h3 { margin: 0 0 2px; font-size: 1.05em; }
+  .panel .file { font-weight: 600; overflow-wrap: anywhere; }
+  .panel .cap { color: var(--muted); font-size: 0.9em; margin: 8px 0 2px; }
+  .panel svg { display: block; width: 100%; height: auto; }
+  .panel svg text { fill: var(--muted); font: 10px system-ui, sans-serif; }
+  .panel .trace path { fill: var(--teal); stroke: var(--teal); stroke-width: 0.6; }
+  .panel .strip .s { fill: var(--accent); } .panel .strip .o { fill: var(--line); }
+  .panel dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; }
+  .panel dt { color: var(--muted); } .panel dd { margin: 0; overflow-wrap: anywhere; }
+  .panel ul.tree { list-style: none; padding: 0; margin: 4px 0 0; }
+  .panel ul.tree li { margin: 3px 0; max-width: none; }
+  .panel ul.tree code { color: var(--ink); overflow-wrap: anywhere; }
+  .panel .hash { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.85em; overflow-wrap: anywhere; }
+  .verdict { font-size: 1.25em; font-weight: 700; margin: 6px 0; }
+  .verdict.yes { color: var(--ok); } .verdict.no { color: var(--bad); }
+  .panel button.get { margin-top: 8px; }
+  .ask { margin-top: 8px; border-left: 3px solid var(--flag); padding-left: 8px; }
+  .ask p { margin: 4px 0; }
+  .ask select, .ask input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; max-width: 100%; }
+  .ask button { margin-top: 8px; font-weight: 600; }
+  #flow-status { min-height: 1.4em; margin-top: 6px; }
+  #flow-status.bad { color: var(--bad); }
+  @media (max-width: 900px) {
+    .panels { grid-template-columns: minmax(0, 1fr); }
+    .arrow { transform: rotate(90deg); margin: 2px 0; }
+  }
 </style>
 <script>
   // dark unless a person chose light; the choice is kept on this computer only
@@ -79,6 +118,22 @@
 
 <h1>Patch-clamp recordings to NWB and back, byte for byte</h1>
 <p>nwb-roundtrip converts PatchMaster <code>.dat</code> and Axon <code>.abf</code> recordings to <a href="https://www.nwb.org">NWB</a> so that the original file can be rebuilt from the NWB file, exactly.</p>
+
+<section class="flow" aria-label="A recording, its NWB file, and the file converted back">
+  <div class="flowbar">
+    <span class="what" id="flow-source">A simulated PatchMaster recording from the repository, converted in this page.</span>
+    <label class="load" title="Choose a .dat or .abf file. For a recording PatchMaster left as separate files, choose the .dat and its parts together.">Load your own recording<input type="file" id="pick" multiple accept=".dat,.abf,.pul,.pgf,.amp,.sol,.onl,.mth,.mrk,.ana"></label>
+    <span class="sub">Converted on your computer, in this page. Nothing is uploaded.</span>
+  </div>
+  <div class="panels">
+    <article class="panel" id="p-original"><h3>The recording</h3><p class="sub">This needs JavaScript: the converter runs in the page.</p></article>
+    <div class="arrow" aria-hidden="true">→</div>
+    <article class="panel" id="p-nwb"><h3>The NWB file</h3></article>
+    <div class="arrow" aria-hidden="true">→</div>
+    <article class="panel" id="p-rebuilt"><h3>Converted back</h3></article>
+  </div>
+  <p class="sub" id="flow-status" aria-live="polite"></p>
+</section>
 
 <p class="card flagged"><strong>Version 0: an early version.</strong> The round trip works on every file tried. Some of what the tool adds for readers is incomplete, and this page says which parts. Read <a href="#limits">what it does not do</a> before relying on it.</p>
 
@@ -156,8 +211,8 @@
 <ul>
   <li><strong>PatchMaster Next 1.6 and later.</strong> HEKA changed the file layout at 1.6 and has published no description of it. No public file of that kind was found. The tool refuses one by name; it does not read it. Files from PatchMaster Next 1.0 to 1.5 are read.</li>
   <li>Files over about 2 GB.</li>
+  <li>The converter in this page has been tried in Chromium, Firefox and Safari on the simulated file only. The command, which is the same converter, is what has been run on the recordings above.</li>
   <li>PatchMaster's stimulus as NWB stimulus series (it is kept, undecoded).</li>
-  <li>Running in a browser. It runs under Node only.</li>
   <li>A rebuild from a file that another NWB tool has rewritten. The rebuild needs the sample datasets and <code>/general/original_file</code> as written; the recorded SHA-256 shows when they are not.</li>
 </ul>
 
@@ -197,6 +252,192 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
       show();
     });
     show();
+  })();
+  // The flow: the converter (convert.js, built from src/page.ts) runs as a worker in this page. It is given the
+  // demonstration's file, then any file the person chooses; nothing leaves this computer.
+  (function () {
+    var SVG = "http://www.w3.org/2000/svg";
+    var panels = { original: document.getElementById("p-original"), nwb: document.getElementById("p-nwb"), rebuilt: document.getElementById("p-rebuilt") };
+    var status = document.getElementById("flow-status"), source = document.getElementById("flow-source"), pick = document.getElementById("pick");
+    var worker = null, asked = 0, current = null, urls = [];
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+    function svg(tag, attrs) { var e = document.createElementNS(SVG, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+    function bytes(n) { return n.toLocaleString("en-US") + " bytes" + (n >= 1e4 ? " (" + (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " kB") + ")" : ""); }
+    function fresh(p, title) { p.textContent = ""; p.classList.remove("waiting"); p.appendChild(el("h3", "", title)); return p; }
+    function say(text, bad) { status.textContent = text; status.className = bad ? "sub bad" : "sub"; }
+    function row(dl, term, value) { if (value === "" || value === null || value === undefined) return; dl.appendChild(el("dt", "", term)); dl.appendChild(el("dd", "", value)); }
+    function trace(t, where) {
+      var box = el("div");
+      if (!t) return box;
+      box.appendChild(el("p", "cap", where));
+      var W = 320, H = 110, top = 6, bottom = 92, lo = Infinity, hi = -Infinity;
+      t.lo.forEach(function (v) { if (v < lo) lo = v; }); t.hi.forEach(function (v) { if (v > hi) hi = v; });
+      if (!(hi > lo)) { hi = lo + 1; }
+      var y = function (v) { return bottom - ((v - lo) / (hi - lo)) * (bottom - top); };
+      var x = function (i) { return 34 + (i / Math.max(1, t.hi.length - 1)) * (W - 38); };
+      var d = "M" + t.hi.map(function (v, i) { return x(i).toFixed(1) + " " + y(v).toFixed(1); }).join("L");
+      for (var i = t.lo.length - 1; i >= 0; i--) d += "L" + x(i).toFixed(1) + " " + y(t.lo[i]).toFixed(1);
+      var g = svg("svg", { viewBox: "0 0 " + W + " " + H, class: "trace", role: "img", "aria-label": "The samples of " + t.label });
+      g.appendChild(svg("path", { d: d + "Z" }));
+      var label = function (text, xx, yy, anchor) { var e = svg("text", { x: xx, y: yy, "text-anchor": anchor || "start" }); e.textContent = text; g.appendChild(e); };
+      var num = function (v) { return Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3); };
+      label(num(hi), 30, top + 8, "end"); label(num(lo), 30, bottom, "end"); label(t.unit, 30, (top + bottom) / 2 + 4, "end");
+      label("0", 34, H - 4); label(t.seconds.toPrecision(3) + " s", W - 2, H - 4, "end");
+      box.appendChild(g);
+      return box;
+    }
+    function strip(share, caption) {
+      var box = el("div"), n = share.length, s = 0;
+      share.forEach(function (v) { s += v; });
+      box.appendChild(el("p", "cap", caption + " Samples are " + (100 * s / n).toFixed(1) + "% of it (blue); everything else is gray."));
+      var g = svg("svg", { viewBox: "0 0 " + n + " 12", preserveAspectRatio: "none", class: "strip", role: "img", "aria-label": "Where the samples sit in the file" });
+      g.style.height = "14px";
+      g.appendChild(svg("rect", { x: 0, y: 0, width: n, height: 12, class: "o" }));
+      // one bar for each run of stretches with the same share, so that no seam shows between them
+      for (var i = 0; i < n;) {
+        var j = i; while (j < n && share[j] === share[i]) j++;
+        if (share[i] > 0) g.appendChild(svg("rect", { x: i, y: 12 * (1 - share[i]), width: j - i, height: 12 * share[i], class: "s" }));
+        i = j;
+      }
+      box.appendChild(g);
+      return box;
+    }
+    function download(name, buffer) {
+      var b = el("button", "get", "Download " + name);
+      b.type = "button";
+      b.addEventListener("click", function () {
+        var url = URL.createObjectURL(new Blob([buffer], { type: "application/octet-stream" }));
+        urls.push(url);
+        var a = el("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      });
+      return b;
+    }
+    function waiting(text) {
+      ["nwb", "rebuilt"].forEach(function (k) { var p = fresh(panels[k], k === "nwb" ? "The NWB file" : "Converted back"); p.classList.add("waiting"); p.appendChild(el("p", "sub", text)); });
+    }
+    function show(r, demo) {
+      var p = r.panels, o = p.original;
+      urls.forEach(URL.revokeObjectURL); urls = [];
+      var a = fresh(panels.original, "The recording");
+      a.appendChild(el("div", "file", o.name)); a.appendChild(el("div", "sub", bytes(o.size)));
+      a.appendChild(trace(o.trace, "Series " + (o.trace ? o.trace.label : "") + ", read from the original's bytes"));
+      a.appendChild(strip(o.strip, "The file from its first byte to its last."));
+      a.appendChild(el("p", "cap", "What else is in it"));
+      var dl = el("dl"); a.appendChild(dl);
+      row(dl, "File", o.summary);
+      row(dl, "Recorded", o.start ? o.start.replace("T", " ") + ", by the rig's clock" : "the file does not say");
+      row(dl, "Series", o.kinds.join("; "));
+      row(dl, "Electrodes", o.electrodes.join(", "));
+      row(dl, "Amplifier", o.amplifierSettings ? "settings for " + o.amplifierSettings + " of " + o.series + " series" : "");
+      row(dl, "Commands", o.stimulus ? o.stimulus + " made from the protocol" : "");
+      row(dl, "Tags", o.annotations ? String(o.annotations) : "");
+      row(dl, "Not samples", bytes(o.otherBytes) + ": " + o.residualNote);
+      row(dl, "Parts", o.companions.map(function (c) { return c.name + " (" + bytes(c.size) + ")"; }).join(", "));
+      row(dl, "Not taken", o.notTaken.join(", "));
+      row(dl, "As it is", o.acceptedAsIs.join("; "));
+      if (o.notes.length) {
+        var det = el("details"); det.appendChild(el("summary", "sub", "Notes for readers (" + o.notes.length + ")"));
+        o.notes.forEach(function (n) { det.appendChild(el("p", "sub", n)); });
+        a.appendChild(det);
+      }
+      var n = fresh(panels.nwb, "The NWB file");
+      n.appendChild(el("div", "file", r.nwbName)); n.appendChild(el("div", "sub", bytes(p.nwb.size)));
+      n.appendChild(trace(p.nwb.trace, "The same series, read from the NWB file's /acquisition"));
+      n.appendChild(el("p", "cap", "What is in it"));
+      var ul = el("ul", "tree"); n.appendChild(ul);
+      p.nwb.tree.forEach(function (t) { var li = el("li"); li.appendChild(el("code", "", t.path)); li.appendChild(document.createTextNode(": " + t.what)); ul.appendChild(li); });
+      var dn = el("dl"); n.appendChild(dn);
+      row(dn, "Start", p.nwb.start.replace("T", " "));
+      row(dn, "Time zone", demo ? "UTC, chosen for this demonstration: a simulated file was recorded nowhere" : p.nwb.timeChosen + ", as you chose");
+      row(dn, "Pairing", p.nwb.paired);
+      n.appendChild(download(r.nwbName, r.nwb));
+      var b = fresh(panels.rebuilt, "Converted back"), x = p.rebuilt;
+      b.appendChild(el("div", "file", x.name)); b.appendChild(el("div", "sub", bytes(x.size) + ", rebuilt from the NWB file alone"));
+      b.appendChild(el("div", "verdict " + (x.same ? "yes" : "no"), x.same ? "✓ Identical to the original, byte for byte" : "✗ " + x.differing.toLocaleString("en-US") + " bytes differ from the original"));
+      var dh = el("dl"); b.appendChild(dh);
+      dh.appendChild(el("dt", "", "Original")); dh.appendChild(el("dd", "hash", o.sha256));
+      dh.appendChild(el("dt", "", "Rebuilt")); dh.appendChild(el("dd", "hash", x.sha256));
+      dh.appendChild(el("dt", "", "")); dh.appendChild(el("dd", "sub", "SHA-256 of each. The NWB file records the original's, so anyone can check, with any program."));
+      x.companions.forEach(function (c) { row(dh, c.name, bytes(c.size) + (c.same ? ", identical" : ", NOT identical")); });
+      b.appendChild(strip(x.strip, "The rebuilt file, by the NWB file's own map."));
+      b.appendChild(trace(x.trace, "The same series, read from the rebuilt file"));
+      r.rebuilt.forEach(function (f) { b.appendChild(download(f.name, f.bytes)); });
+      say(demo ? "" : "Done: " + o.name + " converted to NWB and back on this computer. Nothing was uploaded.");
+    }
+    function questions(r, files) {
+      var a = fresh(panels.original, "The recording");
+      a.appendChild(el("div", "file", r.name));
+      var form = el("form", "ask"), fields = {};
+      form.appendChild(el("p", "", "Before it is converted, the file needs from you what it does not hold. Nothing is guessed."));
+      r.questions.forEach(function (q) {
+        var lab = el("label"); lab.appendChild(el("p", "", q.says));
+        var input;
+        if (q.flag === "no-time-zone") {
+          input = el("select");
+          input.appendChild(new Option("Where was the rig? Choose a time zone", ""));
+          if (q.computerZone) input.appendChild(new Option("This computer's: " + q.computerZone, q.computerZone));
+          var zones = ["UTC"].concat(Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []);
+          zones.forEach(function (z) { if (z !== q.computerZone) input.appendChild(new Option(z, z)); });
+          fields.timeZone = input;
+        } else if (q.flag === "no-date") {
+          input = el("input"); input.type = "datetime-local"; input.step = "1"; fields.start = input;
+        } else if (q.flag === "unpaired") {
+          input = el("select");
+          input.appendChild(new Option("Which stimulus drove which response? Choose", ""));
+          input.appendChild(new Option("Leave them unpaired", "unpaired"));
+          (q.pairs || []).forEach(function (pp, i) { input.appendChild(new Option("Response " + pp.response_channel_name + ", stimulus " + (pp.stimulus_command !== undefined ? "command " + pp.stimulus_command : "channel " + pp.stimulus_channel_name), String(i))); });
+          fields.pair = { input: input, pairs: q.pairs || [] };
+        } else {
+          lab.appendChild(el("p", "sub", "This page cannot answer that; the command line can."));
+        }
+        if (input) { input.required = true; lab.appendChild(input); }
+        form.appendChild(lab);
+      });
+      var go = el("button", "", "Convert"); go.type = "submit"; form.appendChild(go);
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var answers = {};
+        if (fields.timeZone) answers.timeZone = fields.timeZone.value;
+        if (fields.start) { var v = fields.start.value; answers.start = v.length === 16 ? v + ":00" : v; }
+        if (fields.pair) answers.pair = fields.pair.input.value === "unpaired" ? "unpaired" : fields.pair.pairs[Number(fields.pair.input.value)];
+        run(files, answers, false);
+      });
+      a.appendChild(form);
+      say("");
+    }
+    function run(files, answers, demo) {
+      if (!worker) {
+        try { worker = new Worker("/convert.js", { type: "module" }); }
+        catch (e) { say("This browser cannot run the converter here: " + e.message, true); return; }
+        worker.onerror = function () { say("The converter could not start in this browser.", true); };
+        worker.onmessage = function (e) {
+          var r = e.data;
+          if (r.id !== asked) return;
+          if (r.kind === "progress") say(r.say + "…");
+          else if (r.kind === "questions") questions(r, current.files);
+          else if (r.kind === "done") show(r, current.demo);
+          else { say(r.message, true); if (!current.demo) fresh(panels.original, "The recording").appendChild(el("p", "sub", "Nothing was converted.")); }
+        };
+      }
+      current = { files: files, demo: demo };
+      asked += 1;
+      worker.postMessage({ id: asked, files: files.map(function (f) { return { name: f.name, bytes: f.bytes.slice(0) }; }), answers: answers });
+    }
+    pick.addEventListener("change", function () {
+      var chosen = Array.prototype.slice.call(pick.files);
+      pick.value = "";
+      if (!chosen.length) return;
+      var total = chosen.reduce(function (n, f) { return n + f.size; }, 0);
+      if (total > 2e9) { say("Files over about 2 GB are not converted yet.", true); return; }
+      source.textContent = "Your recording, converted in this page.";
+      say("Reading " + chosen.map(function (f) { return f.name; }).join(", ") + "…");
+      waiting("Waiting for your recording.");
+      Promise.all(chosen.map(function (f) { return f.arrayBuffer().then(function (b) { return { name: f.name, bytes: b }; }); }))
+        .then(function (files) { run(files, {}, false); }, function (e) { say("The file could not be read: " + e.message, true); });
+    });
+    say("Converting the demonstration file in this page…");
+    fetch("/demo/simulated-lp.dat").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+      .then(function (b) { run([{ name: "simulated-lp.dat", bytes: b }], { timeZone: "UTC" }, true); }, function (e) { say("The demonstration file did not load: " + e.message, true); });
   })();
 </script>
 </body>

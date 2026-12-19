@@ -10,3 +10,4 @@
 - [Every file carries how to rebuild the original without this program](2026-12-18-d602-every-file-carries-how-to-rebuild-the-original-without-this.md) — Accepted, 2026-12-18
 - [A PatchMaster Next 1.6 file is refused by name until a real one round-trips](2026-12-18-8f88-a-patchmaster-next-1-6-file-is-refused-by-name-until-a-real.md) — Accepted, 2026-12-18
 - [The page is served at nwb-roundtrip.tonydefazio.com by the estate's deploy method, not by GitHub Pages](2026-12-18-07c1-the-page-is-served-at-nwb-roundtrip-tonydefazio-com-by-the-e.md) — Accepted, 2026-12-18
+- [The page runs the converter itself, on the visitor's computer, and shows a recording, its NWB file and the file converted back](2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md) — Proposed, 2026-12-18

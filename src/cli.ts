@@ -17,7 +17,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { residualRanges } from "./byteMap.ts";
-import { describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
+import { acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
 import { canPair, layoutOf, type Pair } from "./pairing.ts";
 import { companionsBeside } from "./companions.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
@@ -149,14 +149,6 @@ if (command === "describe") {
       fail(`${fixesFile} is not a fixes file: ${(e as Error).message}`);
     }
   }
-  const accepted = (plan: Awaited<ReturnType<typeof planOf>>): string[] => {
-    const said: string[] = [];
-    try {
-      const outputs = JSON.parse((plan.stimulusNotes ?? "").replace(/^[^\n]*\n/, "")) as { output: string; name: string; commandSeries: string }[];
-      for (const o of outputs) if (o.commandSeries.startsWith("none: ")) said.push(`${o.output} "${o.name}": the NWB file has the epoch table and no command waveform (${o.commandSeries.slice(6)})`);
-    } catch { /* no table of outputs: nothing to say */ }
-    return said;
-  };
   const facts: FileFacts[] = [];
   for (const file of files) {
     const nwb = command === "convert" && !batch && out !== undefined ? out
@@ -167,7 +159,7 @@ if (command === "describe") {
       const plan = await planOf(bytes, companionsBeside(file, bytes).companions);
       residualRanges(bytes.byteLength, plan.series.map((s) => s.segment));
       fact.start = plan.start;
-      fact.acceptedAsIs = accepted(plan);
+      fact.acceptedAsIs = acceptedAsIs(plan);
       if (canPair(plan.pairing)) [fact.pairingFacts, fact.layout] = [plan.pairing, layoutOf(plan.pairing)];
     } catch (e) {
       fact.error = (e as Error).message;

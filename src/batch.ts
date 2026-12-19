@@ -6,6 +6,17 @@
 // docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md
 
 import { canPair, layoutOf, pairRows, possiblePairs, type Pair, type PairingFacts } from "./pairing.ts";
+import type { Plan } from "./plan.ts";
+
+/** What this version leaves out of a file's NWB and says so: an ABF output with no command waveform, and why. */
+export function acceptedAsIs(plan: Plan): string[] {
+  const said: string[] = [];
+  try {
+    const outputs = JSON.parse((plan.stimulusNotes ?? "").replace(/^[^\n]*\n/, "")) as { output: string; name: string; commandSeries: string }[];
+    for (const o of outputs) if (o.commandSeries.startsWith("none: ")) said.push(`${o.output} "${o.name}": the NWB file has the epoch table and no command waveform (${o.commandSeries.slice(6)})`);
+  } catch { /* no table of outputs: nothing to say */ }
+  return said;
+}
 
 export type FlagKind = "no-time-zone" | "no-date" | "cannot-convert" | "output-exists" | "unpaired";
 

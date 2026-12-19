@@ -34,7 +34,7 @@ node src/cli.ts verify fixtures/simulated-lp.dat ../pyABF/data/abfs/*.abf
 | The rebuild with our Python, which shares no code with the converter | `python tools/restore_check.py FILE.nwb ORIGINAL` | every comparison holds |
 | The samples as numbers | `PYTHONPATH=../pyABF/src python tools/abf_check.py ../pyABF/data/abfs/*.abf` | 83 of 83 agree with pyABF |
 | Valid NWB | `pynwb-validate FILE.nwb` | no errors |
-| The export | `node src/cli.ts export FROM_DANDI.nwb --out-dir OUT`, then `PYTHONPATH=../pyABF/src python tools/export_check.py FROM_DANDI.nwb OUT/*.abf` | every ABF agrees in pyABF and Neo |
+| The export ([the files we used](export-dandi-files.md)) | `node src/cli.ts export FROM_DANDI.nwb --out-dir OUT`, then `PYTHONPATH=../pyABF/src python tools/export_check.py FROM_DANDI.nwb OUT/*.abf` | every ABF agrees in pyABF and Neo |
 | The page | https://nwb-roundtrip.tonydefazio.com, with a file of yours | identical, and no request leaves the page's own address |
 
 ## What is read, and what is refused

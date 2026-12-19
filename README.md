@@ -213,7 +213,7 @@ something open:
 - `--stored-unit "KEY=mV"` or `--units-as-stated`, when the file states a unit its numbers cannot be in.
 - `--link-by-name` or `--no-link`, when only their names say which stimulus goes with which recording.
 
-Run on 2026-12-19 on one file from each of eleven DANDI dandisets and read back with pyABF 2.3.8 and Neo 0.14.6
+Run on 2026-12-19 on one file from each of eleven DANDI dandisets ([which files, and the commands](docs/export-dandi-files.md)) and read back with pyABF 2.3.8 and Neo 0.14.6
 (`tools/export_check.py`: every sample, the rate, the units, the sweeps' starts, and each command in the epoch table):
 
 | Dandiset | Sweeps | ABF files | What it asked | Agrees in pyABF and Neo |

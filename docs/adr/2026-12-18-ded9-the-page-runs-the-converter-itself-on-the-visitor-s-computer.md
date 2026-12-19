@@ -48,7 +48,7 @@ inside the JavaScript, so nothing has to be fetched from elsewhere.
   about 1.1 MB compressed, mostly h5wasm's WebAssembly) and `demo/simulated-lp.dat`. This record amends
   `2026-12-18-07c1-the-page-is-served-at-nwb-roundtrip-tonydefazio-com-by-the-e.md` on "exactly three files". `convert.js` changes in git whenever the converter does.
 - "Running in a browser" leaves the page's list of what is not done. The README's table says what was run: Chromium
-  (headless, the site check) and Firefox 162 (headless, once by hand, 2026-12-19), on the simulated file only. Safari
-  and a real recording in a browser are not tried, and the page says so.
+  (headless, the site check) and Firefox 162 (headless) and Safari 26.6, each once by hand on 2026-12-19, on the simulated file only. A real
+  recording in a browser is not tried, and the page says so.
 - A browser holds the original, the NWB file and the rebuilt file in memory at once, so the page's practical limit is
   below the command's (about 2 GB). The page refuses more than 2 GB and otherwise lets the browser fail and says so.

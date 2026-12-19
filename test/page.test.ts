@@ -58,4 +58,10 @@ describe("the page's converter (src/page.ts, built into site/convert.js)", () =>
   it("site/convert.js is what scripts/build-page.mjs makes from the source now", async () => {
     expect(readFileSync(OUT, "utf8") === (await convertJs())).toBe(true);
   });
+
+  it("site/convert.js names no folder of the computer that built it", () => {
+    const text = readFileSync(OUT, "utf8");
+    expect(text.includes(process.cwd())).toBe(false);
+    expect(/\/(Users|home)\/[^/\s]+\//.test(text)).toBe(false);
+  });
 });

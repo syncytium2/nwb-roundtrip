@@ -31937,7 +31937,7 @@ function sha256(bytes) {
   return Array.from(h, (x) => x.toString(16).padStart(8, "0")).join("");
 }
 
-// text:/Users/tonydefazio/Developer/nwb-roundtrip-worktrees/page-flow/schema/core-cache.json
+// text:schema/core-cache.json
 var core_cache_default = `{
  "madeBy": "dump_core_specs 0.1.0, pynwb 4.2.0, hdmf 6.2.0",
  "namespaces": {
@@ -31978,10 +31978,10 @@ var core_cache_default = `{
  "nwbVersion": "2.11.0"
 }`;
 
-// text:/Users/tonydefazio/Developer/nwb-roundtrip-worktrees/page-flow/spec/ndx-roundtrip.namespace.yaml
+// text:spec/ndx-roundtrip.namespace.yaml
 var ndx_roundtrip_namespace_default = '# The namespace of the ndx-roundtrip NWB extension, version 0.3.0. This file is JSON, which is also YAML: load it with\n# pynwb.load_namespaces or read it as it is. nwb-roundtrip stores the same text inside every file it writes.\n{\n "namespaces": [\n  {\n   "name": "ndx-roundtrip",\n   "version": "0.3.0",\n   "doc": "For NWB files from which the original recording can be rebuilt byte for byte: where every byte of the original is (OriginalFile, SampleSegments), the other files of a recording that is more than one file (CompanionFile), and amplifier settings acquisition programs store that NWB core has no field for (RoundtripVoltageClampSeries, RoundtripCurrentClampSeries). Written by nwb-roundtrip.",\n   "author": [\n    "Tony DeFazio"\n   ],\n   "contact": [\n    "https://github.com/syncytium2/nwb-roundtrip"\n   ],\n   "schema": [\n    {\n     "namespace": "core"\n    },\n    {\n     "source": "ndx-roundtrip.extensions.yaml"\n    }\n   ]\n  }\n ]\n}\n';
 
-// text:/Users/tonydefazio/Developer/nwb-roundtrip-worktrees/page-flow/spec/ndx-roundtrip.extensions.yaml
+// text:spec/ndx-roundtrip.extensions.yaml
 var ndx_roundtrip_extensions_default = `# The types of the ndx-roundtrip NWB extension, version 0.3.0. This file is JSON, which is also YAML: load it with
 # pynwb.load_namespaces or read it as it is. nwb-roundtrip stores the same text inside every file it writes.
 {
@@ -32304,7 +32304,7 @@ var ndx_roundtrip_extensions_default = `# The types of the ndx-roundtrip NWB ext
 }
 `;
 
-// text:/Users/tonydefazio/Developer/nwb-roundtrip-worktrees/page-flow/spec/rebuild.py
+// text:spec/rebuild.py
 var rebuild_default = `"""Rebuild the original recording from an NWB file written by nwb-roundtrip.
 
     python rebuild.py FILE.nwb OUTPUT_FOLDER

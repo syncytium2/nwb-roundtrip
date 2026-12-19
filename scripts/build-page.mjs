@@ -7,7 +7,7 @@
 //   node scripts/build-page.mjs --check  writes nothing; fails when site/convert.js is out of date
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
@@ -18,8 +18,10 @@ const browser = {
   name: "browser",
   setup(b) {
     b.onResolve({ filter: /\/platform\.ts$/ }, (a) => ({ path: join(a.resolveDir, "platform.browser.ts") }));
-    b.onResolve({ filter: /\?text$/ }, (a) => ({ path: join(a.resolveDir, a.path.replace(/\?text$/, "")), namespace: "text" }));
-    b.onLoad({ filter: /.*/, namespace: "text" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
+    // a built-in file is named by its path in the repository, so the build is the same wherever the checkout is
+    // and no one's folders are written into the page
+    b.onResolve({ filter: /\?text$/ }, (a) => ({ path: relative(ROOT, join(a.resolveDir, a.path.replace(/\?text$/, ""))), namespace: "text" }));
+    b.onLoad({ filter: /.*/, namespace: "text" }, (a) => ({ contents: readFileSync(join(ROOT, a.path), "utf8"), loader: "text" }));
   },
 };
 
@@ -27,7 +29,7 @@ const browser = {
 export async function convertJs() {
   const r = await build({
     entryPoints: [join(ROOT, "src", "page.ts")], bundle: true, write: false, format: "esm", platform: "browser",
-    target: "es2022", plugins: [browser], logLevel: "silent", legalComments: "inline", charset: "utf8",
+    target: "es2022", absWorkingDir: ROOT, plugins: [browser], logLevel: "silent", legalComments: "inline", charset: "utf8",
     banner: { js: "// nwb-roundtrip's converter, built for the page by scripts/build-page.mjs from https://github.com/syncytium2/nwb-roundtrip (src/page.ts). Runs on your computer; nothing is uploaded." },
   });
   return r.outputFiles[0].text;

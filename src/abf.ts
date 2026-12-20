@@ -127,7 +127,7 @@ export interface AbfLayout {
   dacs: AbfDac[] | null;
   /** True when a user list varies a parameter of the protocol from sweep to sweep: the epoch table alone is then not the command. */
   userList: boolean;
-  /** True when the protocol alternates its DAC outputs between sweeps (ABF 2's nAlternateDACOutputState). */
+  /** True when the protocol alternates its DAC outputs between sweeps (nAlternateDACOutputState, in ABF 1 from version 1.6 and in ABF 2). */
   alternating: boolean;
   tags: AbfTag[];
 }
@@ -266,7 +266,8 @@ function readV1(b: Uint8Array, v: DataView): AbfLayout {
     for (let k = 0; k < tagCount; k++) tags.push({ time: i32(tagStart + 64 * k) * tagTick, comment: text(b, tagStart + 64 * k + 4, 56), type: i16(tagStart + 64 * k + 60) });
   }
   return {
-    dacs, userList, alternating: false, tags,
+    // nAlternateDACOutputState, the first field of the header's group on alternating episodic mode
+    dacs, userList, alternating: extended && i16(5876) !== 0, tags,
     version: 1, versionText, creator: `${text(b, 294, 16)}${creatorVersion}`.trim(), mode, start,
     protocolPath: extended ? text(b, 4898, 256) : "", float, dt: (sampleIntervalUs * nch) / 1e6, channels,
     ...head, ...sweepsOf(b, v, head, nch, raw, flags), flags,

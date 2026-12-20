@@ -6,10 +6,27 @@ export interface Grid { base: number; step: number; exact: boolean }
 const SPAN = 65534;
 /** How far from the grid, in steps, a sample may sit: rounding in storage, and nothing a digitizer could resolve. */
 const NEAR = 0.02;
+/**
+ * And how far as a part of the largest sample: what keeping it as a 32-bit float can do, and no more. Without this a
+ * command of three levels, whose "step" is tens of pA, counted as on a grid that moved one of them by more than 1 pA.
+ */
+const STORED = 1e-6;
 
-function fits(chunks: ArrayLike<number>[], base: number, step: number): boolean {
-  for (const c of chunks) for (let i = 0; i < c.length; i++) { const k = (c[i] - base) / step; if (Math.abs(k - Math.round(k)) > NEAR) return false; }
+function fits(chunks: ArrayLike<number>[], base: number, step: number, size: number): boolean {
+  const near = Math.min(NEAR, (STORED * size) / step);
+  for (const c of chunks) for (let i = 0; i < c.length; i++) { const k = (c[i] - base) / step; if (Math.abs(k - Math.round(k)) > near) return false; }
   return true;
+}
+
+/** The largest step that all these levels are whole numbers of, above the lowest, or 0: Euclid's method, within rounding. */
+function common(levels: number[], size: number): number {
+  let g = 0;
+  for (const x of levels) {
+    let a = Math.max(g, x - levels[0]), b = Math.min(g, x - levels[0]);
+    while (b > STORED * size) { const r = a % b; a = b; b = b - r < STORED * size ? 0 : r; }
+    g = a;
+  }
+  return g;
 }
 
 /** The grid the samples lie on, or the finest even one that covers them (`exact` false). Every sample must be finite. */
@@ -41,15 +58,20 @@ export function gridOf(chunks: ArrayLike<number>[]): Grid {
         if (kk > 0) step = kx / kk;
         if (reach * step > max - min) break;
       }
-      if ((max - min) / step <= SPAN && fits(chunks, min, step)) return centered(min, max, step, true);
+      if ((max - min) / step <= SPAN && fits(chunks, min, step, size)) return centered(min, max, step, size, true);
+    }
+    // a command of a few levels: their spacings need not be small multiples of the smallest one
+    if (u.length <= 100) {
+      const step = common(u, size);
+      if (step > 0 && (max - min) / step <= SPAN && fits(chunks, min, step, size)) return centered(min, max, step, size, true);
     }
   }
-  return centered(min, max, (max - min) / SPAN, false);
+  return centered(min, max, (max - min) / SPAN, size, false);
 }
 
 /** The base put mid-range, or at zero when zero is on the grid and the counts fit. */
-function centered(min: number, max: number, step: number, exact: boolean): Grid {
+function centered(min: number, max: number, step: number, size: number, exact: boolean): Grid {
   const low = min / step;
-  if (exact && Math.abs(low - Math.round(low)) <= NEAR && Math.abs(min) / step <= 32767 && Math.abs(max) / step <= 32767) return { base: 0, step, exact };
+  if (exact && Math.abs(low - Math.round(low)) <= Math.min(NEAR, (STORED * size) / step) && Math.abs(min) / step <= 32767 && Math.abs(max) / step <= 32767) return { base: 0, step, exact };
   return { base: min + Math.round((max - min) / step / 2) * step, step, exact };
 }

@@ -1,4 +1,4 @@
-# Round-trip demonstration: PNA 2020, real PatchMaster recordings
+# Round-trip demonstration: twelve GnRH-neuron recordings of March 2020 (PatchMaster)
 
 Twelve whole-cell recordings of GnRH neurons made by Tony DeFazio on 2020-03-11 to 2020-03-13 with an EPC 10 and
 PatchMaster v2x90.1: voltage clamp and current clamp in the same files (action potentials, synaptic potentials,
@@ -15,8 +15,8 @@ and written to disk; the SHA-256 of the rebuilt file was compared with the SHA-2
 the two are equal, so the files are the same byte for byte. "In series" is the share of the original's bytes that are
 samples of an NWB series any NWB reader sees; the rest (headers and the like) is carried verbatim.
 
-To repeat it on the same files or your own: `nwb-roundtrip verify FILE... --report REPORT.md`. To check a converted file without
-this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py alone.
+To repeat it on the same files or your own: `node src/cli.ts verify FILE... --report REPORT.md`. To check a converted file without
+this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py and numpy.
 
 | File | Format | Bytes | Series | In series | SHA-256 of the original | Rebuilt from the NWB file |
 |---|---|---|---|---|---|---|

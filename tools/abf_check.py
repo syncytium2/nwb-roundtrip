@@ -1,4 +1,4 @@
-"""ABF files through nwb-roundtrip, checked against pyABF, an independent reader.
+"""ABF files through nwb-roundtrip, checked against two other readers, pyABF and Neo.
 
   python tools/abf_check.py FILE.abf...
 
@@ -7,6 +7,9 @@ For each file: convert it with `node src/cli.ts convert` into a temporary folder
      and compare it with the ABF file byte for byte;
   2. read every series with h5py, apply conversion and offset, and compare with what pyABF reads from the ABF file:
      every sample of every channel, the channel's unit, the sampling rate and the count of samples;
+     The samples, units, rate and sweep count are compared with Neo's reading too. The converter's field offsets and its
+     rules for steps were taken from pyABF, so agreeing with pyABF shows that they were taken correctly and no more;
+     Neo's reader is other people's code, with its own reading of Axon's header;
   3. compare every command series (made from the epoch table) with pyABF's sweepC for the same output and sweep, and
      the tags (time and comment) with pyABF's. For ABF 1 only the epochs are compared, not the stretches before and
      after them: pyABF takes an ABF 1 file's holding level from its first epoch's level, which is not the holding level.
@@ -14,7 +17,7 @@ For each file: convert it with `node src/cli.ts convert` into a temporary folder
      ASCII from a comment (this tool keeps it), and for an ABF 1 file pyABF times a tag in sample intervals divided by
      the channel count, where Axon's header gives tag times in synch time units (fSynchTimeUnit) when that is not 0,
      as it does the sweeps' starts. The check applies Axon's unit to pyABF's count.
-Needs pyabf importable (PYTHONPATH to a pyABF checkout's src/ will do). Nothing is kept.
+Needs neo, and pyabf importable (PYTHONPATH to a pyABF checkout's src/ will do). Nothing is kept.
 """
 import json, os, re, subprocess, sys, tempfile
 import h5py
@@ -23,7 +26,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from restore_check import rebuild  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = {"": 1, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6}
 
@@ -31,6 +34,53 @@ PREFIX = {"": 1, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6
 def si_factor(unit):
     m = re.fullmatch(r"([pnumkM]?)([AV])", unit)
     return PREFIX[m.group(1)] if m else 1.0
+
+
+def neo_problems(path, by_channel):
+    """The same series against Neo: every sample of every sweep, the unit, the rate and the number of sweeps."""
+    from neo.rawio import AxonRawIO
+    n = AxonRawIO(filename=path)
+    n.parse_header()
+    problems, worst = [], 0.0
+    if len(n.header["signal_channels"]) != len(by_channel):
+        return [f"{len(by_channel)} channels, Neo reads {len(n.header['signal_channels'])}"], worst
+    for stream in range(n.signal_streams_count()):
+        sid = n.header["signal_streams"][stream]["id"]
+        inside = [i for i, c in enumerate(n.header["signal_channels"]) if c["stream_id"] == sid]
+        for k, ch in enumerate(inside):
+            groups = by_channel[ch]
+            unit = str(n.header["signal_channels"][ch]["units"]).replace("µ", "u").strip()
+            stored = json.loads(groups[0].attrs["comments"])["unitAsStored"]
+            if stored.replace(" ", "") != unit.replace(" ", ""):  # Neo drops the space of "deg C"
+                problems.append(f"channel {ch}: unit {stored!r}, Neo {unit!r}")
+            rate = float(groups[0]["starting_time"].attrs["rate"])
+            if abs(n.get_signal_sampling_rate(stream) / rate - 1) > 1e-5:
+                problems.append(f"channel {ch}: rate {rate}, Neo {n.get_signal_sampling_rate(stream)}")
+            parts = [[g] for g in groups]
+            if n.segment_count(0) == 1 and len(groups) > 1:
+                # a file with no synch array: Neo reads its sweeps as one, so they are compared end to end
+                neo_problems.joined.add(path)
+                parts = [groups]
+            elif n.segment_count(0) != len(groups):
+                problems.append(f"channel {ch}: {len(groups)} sweeps, Neo reads {n.segment_count(0)}")
+                continue
+            for s, part in enumerate(parts):
+                raw = n.get_analogsignal_chunk(block_index=0, seg_index=s, stream_index=stream, channel_indexes=[k])
+                theirs = n.rescale_signal_raw_to_float(raw, dtype="float64", stream_index=stream, channel_indexes=[k])[:, 0] * si_factor(unit)
+                mine = np.concatenate([g["data"][()].astype(np.float64) * g["data"].attrs["conversion"] + g["data"].attrs["offset"] for g in part])
+                if len(mine) != len(theirs):
+                    problems.append(f"channel {ch} sweep {s + 1}: {len(mine)} samples, Neo reads {len(theirs)}")
+                    break
+                if len(mine):
+                    d = float(np.max(np.abs(mine - theirs))) / (float(np.max(np.abs(theirs))) or 1.0)
+                    worst = max(worst, d)
+                    if not d <= 2e-6:
+                        problems.append(f"channel {ch} sweep {s + 1}: samples differ from Neo's by up to {d:.3g} of full scale")
+                        break
+    return problems, worst
+
+
+neo_problems.joined = set()
 
 
 def check(path, tmp):
@@ -80,6 +130,7 @@ def check(path, tmp):
                 worst = max(worst, d)
                 if not d <= 2e-6:  # pyABF's samples are float32
                     problems.append(f"channel {ch}: samples differ from pyABF's by up to {d:.3g} of full scale")
+        check.neo, check.neo_worst = neo_problems(path, by_channel)
         sweeps = max(len(g) for g in by_channel.values())
         if sweeps != abf.sweepCount:
             problems.append(f"{sweeps} sweeps, pyABF reads {abf.sweepCount}")
@@ -146,9 +197,10 @@ def main():
         return 2
     import pyabf
     print(f"abf_check {VERSION} (nwb-roundtrip), against pyABF {pyabf.__version__}: {len(files)} file(s)")
-    failed = 0
+    failed = neo_failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         for path in files:
+            check.neo, check.neo_worst = ["not compared"], 0.0
             try:
                 problems = check(path, tmp)
             except Exception as e:  # a reader that cannot read the file is a result, not a crash
@@ -160,8 +212,13 @@ def main():
                     print(f"        {p}")
             else:
                 print(f"ok    {path}: rebuilt byte for byte; samples agree with pyABF to {check.worst:.1e} of full scale; {check.commands} command series and {check.tags} tag(s) agree")
-    print(f"{len(files) - failed} of {len(files)} agree with pyABF and rebuild byte for byte")
-    return 1 if failed else 0
+            if check.neo:
+                neo_failed += 1
+                print(f"  Neo differs  {path}")
+                for p in check.neo[:4]:
+                    print(f"        {p}")
+    print(f"{len(files) - failed} of {len(files)} agree with pyABF and rebuild byte for byte; {len(files) - neo_failed} of {len(files)} agree with Neo, which reads the sweeps of {len(neo_problems.joined)} as one")
+    return 1 if failed or neo_failed else 0
 
 
 if __name__ == "__main__":

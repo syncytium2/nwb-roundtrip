@@ -2,7 +2,9 @@ GRANT 6 MISMATCH — missing Grep, Glob (I used grep and find through Bash inste
 
 Artifact: snapshot at commit 3060bf8. I changed nothing in it. My work is in /private/tmp/claude-501/s/350085445281/scratchpad/mb1/06.
 
-No blocking findings. 4 major, 4 minor.
+This is the complete report. It replaces my first version and its addendum.
+
+No blocking findings. 4 major (findings 1, 2, 3 and 9), 6 minor (findings 4 to 8 and 10).
 
 ## Findings
 
@@ -59,8 +61,8 @@ Verified against a source: yes for the header layout and the behavior, on a made
 - Read the int16 at 5876 for ABF 1 files of version 1.6 and later.
 - Until then, say in the README that alternation is checked for ABF 2 only.
 
-### 4. MAJOR: "only the version text differs" goes beyond the evidence, and HEKA reports a format change inside that range
-Verified against a source: yes for HEKA's statements. What changed at 1.3 I could not find.
+### 4. MINOR: the sentence on the PatchMaster Next 1.0 to 1.5 layout does not state its basis
+Verified against a source: yes.
 
 **Location and text**
 - docs/demonstration-public-patchmaster.md:15: "PatchMaster Next 1.0 to 1.5 writes the same layout as PatchMaster from v2x90.3 on; only the version text differs."
@@ -68,12 +70,12 @@ Verified against a source: yes for HEKA's statements. What changed at 1.3 I coul
 
 **Evidence**
 - The evidence is two files, one from 1.0.0 and one from 1.5.0.
-- HEKA's support article for PATCHMASTER NEXT says: "Data created with PATCHMASTER NEXT versions 1.3 through 1.5.2 can only be opened with PATCHMASTER version 2x92 due to a file format change, and vice versa."
-- HEKA's download page gives a different minimum, "2x91 (or more recent)", for the same versions.
-- Files from both sides of 1.3 do round-trip, so this is a wording problem and not a known failure.
+- **Release notes:** the 1.3 and 1.4.1 notes describe no format change. They say Next 1.3 reads files from PatchMaster 2x91 or later, and that 2x91 can open Next 1.3 files. The 1.5, 1.5.1 and 1.5.2 notes mention no data format change either.
+- **Support article:** it alone says "Data created with PATCHMASTER NEXT versions 1.3 through 1.5.2 can only be opened with PATCHMASTER version 2x92 due to a file format change, and vice versa." It names 2x92 where the release notes say 2x91.
+- **In the bytes:** FMN_DemoData.dat (Next 1.5.0) has the same `.pul` and `.amp` record sizes and format number 1000 as DemoData.dat (PatchMaster v2x90.4). This supports the document's sentence. I did not inspect the Next 1.0.0 file.
 
 **Fix**
-- Say: "Files from Next 1.0.0 and 1.5.0 were run, and both read with the layout used for PatchMaster v2x90.3 and later. HEKA reports a format change at Next 1.3 that we have not characterized; 1.1 to 1.4 were not run."
+- Keep the claim but state its basis: "The files from Next 1.0.0 and 1.5.0 read with the same layout as PatchMaster v2x90.3 and later. Versions 1.1 to 1.4 were not run. HEKA's support page mentions a format change for 1.3 to 1.5.2; its release notes describe none."
 
 ### 5. MINOR: "in pyABF and Neo" is too broad for two of the items listed
 Verified against a source: yes.
@@ -98,35 +100,6 @@ Verified against a source: yes.
 - **Location:** docs/validation.md:166-167; docs/demonstration-public-patchmaster.md:16-18.
 - **Evidence:** "HEKA has published no description" matches what I found. But pyHEKA, already cited in that table for its test file, ships `FileFormat_v2000.py` with 64-bit offsets and a 352-byte bundle header. `src/heka.ts` mentions this; the documents do not.
 - **Fix:** add one sentence saying pyHEKA describes the layout, and that it is not relied on without a real file.
-
-## Checked and found right
-- **HEKA quotation:** "can NOT be opened with PATCHMASTER software", for Next 1.6 and later, is on HEKA's download page. HEKA's 2x90.3 release notes confirm the file format number changed from 9 to 1000.
-- **Amplifier readings:** the EPC 10 USB manual (March 2023) says C-Fast Total is the sum of Amplitudes 1 and 2. It also says that in current clamp C-fast becomes a "negative capacitance" adjustment and Rs Comp a "bridge" adjustment. The documents call the meaning of `sRsValue` an assumption, which is fair.
-- **NWB fields:** the names and units used for gain, bridge balance, bias current and the capacitance and resistance compensations match the schema shipped with pynwb 4.2.0.
-- **Validation:** `pynwb-validate` found no errors on 9 files: the simulated recording, the public pyHEKA recording and 7 ABF files (ABF 1 and ABF 2).
-- **Extension:** plain pynwb opened a `RoundtripVoltageClampSeries` and read its filter bandwidth.
-- **DANDI:** dandi 0.82.0, on the simulated file with subject and cell ID given, reported only "Path is not inside a Dandiset".
-- **Round trips:** all 9 unaltered files I converted were identical. `restore_check.py` held on the simulated file.
-- **pyABF comparison:** `abf_check.py` agreed on the 2 files I ran. The full set of 83 is role 1's.
-- **pyABF statements:** its source confirms that it takes an ABF 1 holding level from the first epoch levels, refuses ABF 1 float data, and times ABF 1 tags by sample interval. It imports without matplotlib, so review.md's list of requirements is sufficient for it.
-
-## Not checked
-- **PatchMaster samples against another reader.** I wrote a comparison with pyHEKA on its public test file, but auto mode blocked the command that would have run it, and I did not try another way. The documents already say this comparison has not been done. It would be a cheap way to close that gap, if the owner approves running pyHEKA.
-- **HEKA's own format notes** (`PulsedFile_v9.txt`, `AmplTreeFile_v9.txt`). HEKA's FTP server timed out, so the field offsets and the interleave definition are not checked against them.
-- **PatchMaster Next 1.6 release notes.** I did not find them.
-- **Clampfit and Clampex behavior**, and the NIH policy text.
-
-For the record: the DANDI check installed dandi 0.82.0 into my scratch folder, and the run made an automatic version lookup to rig.mit.edu, which failed.
-
-unreached: 2
-
----
-
-# Addendum to the role 6 report: HEKA's format notes and the PatchMaster Next release notes
-
-Both sources are now read. Result: 1 new major, 1 new minor, and finding 4 of my report drops from major to minor with new wording. The snapshot is unchanged. From HEKA's zip I only unpacked files in my scratch folder; nothing was installed and no HEKA program was run. To see which rules real files follow, I also ran short read-only scripts that use the snapshot's own reader on HEKA's three demo files and pyHEKA's test file. The three demo files match the SHA-256 values in docs/demonstration-public-patchmaster.md.
-
-## New findings
 
 ### 9. MAJOR: PatchMaster's stored trace time offset is neither applied nor mentioned, but the README promises the real start time
 Verified against a source: yes.
@@ -161,30 +134,30 @@ Verified against a source: yes for the notes and the bytes. No wrong value was p
 **Fix**
 - Use the local copy only when the reference is 0 or the file has no `.amp` tree, and require a plausible version text such as `EPC_v9`.
 
-## Revision of finding 4: now MINOR
-
-**Location and text**
-- docs/demonstration-public-patchmaster.md:15: "PatchMaster Next 1.0 to 1.5 writes the same layout as PatchMaster from v2x90.3 on; only the version text differs."
-
-**What the sources say**
-- **At 1.3:** the 1.3 and 1.4.1 release notes describe no format change. They say Next 1.3 reads files from PatchMaster 2x91 or later, and that 2x91 can open Next 1.3 files. The 1.5, 1.5.1 and 1.5.2 notes mention no data format change either.
-- The "due to a file format change" sentence for 1.3 to 1.5.2 appears only in HEKA's support article, which names 2x92 where the release notes say 2x91.
-- **In the bytes:** FMN_DemoData.dat (Next 1.5.0) has the same `.pul` and `.amp` record sizes and format number 1000 as DemoData.dat (PatchMaster v2x90.4). This supports the document's sentence. I did not inspect the Next 1.0.0 file.
-
-**Fix**
-- Keep the claim but state its basis: "The files from Next 1.0.0 and 1.5.0 read with the same layout as PatchMaster v2x90.3 and later. Versions 1.1 to 1.4 were not run. HEKA's support page mentions a format change for 1.3 to 1.5.2; its release notes describe none."
-
 ## Checked and found right
-- **Field offsets.** I compared 152 offsets in `src/heka.ts` and `src/hekaAmp.ts` with the notes by script. All match v9. All match v1000 too, where bytes 128 and 472 keep their place but are renamed `SeAmplStateRef` and `SeOldAmpState`.
-- **Interleave.** HEKA's `DataFile` notes define the skip as the distance "from beginning of an interleave block to the beginning of the following interleaved block". The code and the README use it that way. None of the four files I read is interleaved, so "tested on made-up bytes only" stands.
-- **The rule at byte 128.** A reference of 0 means use the local state. The code has no explicit test for 0, but it gets the same result: no `.amp` tree I read has a series numbered 0, so the lookup fails and the local state is used. The 17 series with reference 0 are all in DemoData.dat, which has no amplifier traces.
-- **The flag at byte 124.** The v1000 notes say a value above 0 means load the local state. The code ignores the flag, and on these files that is the right choice. Where I printed it, the value was 472, which is the old v9 meaning (the state's byte offset). In FMN_DemoData.dat, 10 amplifier traces have the flag above 0; there the `.amp` state matches the trace's own series conductance and bandwidth, and the local copy matches neither. In Evoked_APs.dat the two copies are the same. A comment in `stateFor` recording this would help.
-- **Byte order.** The per-trace little-endian bit is set in every trace of the four files, which agrees with the bundle header the code uses.
-- **Format change at 1.6.** The 1.6.0 release notes (15 December 2025) confirm it: "To support large data files, the file format had to be changed slightly." They give no layout. The documents' statement that HEKA has published no description of it agrees with everything I found. The 1.7.0 notes describe no further format change.
+- **HEKA quotation:** "can NOT be opened with PATCHMASTER software", for Next 1.6 and later, is on HEKA's download page. HEKA's 2x90.3 release notes confirm the file format number changed from 9 to 1000.
+- **Format change at 1.6:** the 1.6.0 release notes (15 December 2025) confirm it: "To support large data files, the file format had to be changed slightly." They give no layout. The documents' statement that HEKA has published no description of it agrees with everything I found. The 1.7.0 notes describe no further format change.
+- **HEKA field offsets:** I compared 152 offsets in `src/heka.ts` and `src/hekaAmp.ts` with HEKA's format notes by script. All match v9. All match v1000 too, where bytes 128 and 472 keep their place but are renamed `SeAmplStateRef` and `SeOldAmpState`. I read the notes in the GitHub mirror swharden/HEKA-File-Format, not on HEKA's own server.
+- **Interleave:** HEKA's `DataFile` notes define the skip as the distance "from beginning of an interleave block to the beginning of the following interleaved block". The code and the README use it that way. None of the four PatchMaster files I read (HEKA's three demo files and pyHEKA's test file) is interleaved, so "tested on made-up bytes only" stands.
+- **Amplifier state, the reference at byte 128:** a reference of 0 means use the local state. The code has no explicit test for 0, but it gets the same result: no `.amp` tree I read has a series numbered 0, so the lookup fails and the local state is used. The 17 series with reference 0 are all in DemoData.dat, which has no amplifier traces.
+- **Amplifier state, the flag at byte 124:** the v1000 notes say a value above 0 means load the local state. The code ignores the flag, and on these files that is the right choice. Where I printed it, the value was 472, which is the old v9 meaning (the state's byte offset). In FMN_DemoData.dat, 10 amplifier traces have the flag above 0; there the `.amp` state matches the trace's own series conductance and bandwidth, and the local copy matches neither. In Evoked_APs.dat the two copies are the same. A comment in `stateFor` recording this would help.
+- **Byte order:** the per-trace little-endian bit is set in every trace of those four files, which agrees with the bundle header the code uses.
+- **Amplifier readings:** the EPC 10 USB manual (March 2023) says C-Fast Total is the sum of Amplitudes 1 and 2. It also says that in current clamp C-fast becomes a "negative capacitance" adjustment and Rs Comp a "bridge" adjustment. The documents call the meaning of `sRsValue` an assumption, which is fair.
+- **NWB fields:** the names and units used for gain, bridge balance, bias current and the capacitance and resistance compensations match the schema shipped with pynwb 4.2.0.
+- **Validation:** `pynwb-validate` found no errors on 9 files: the simulated recording, the public pyHEKA recording and 7 ABF files (ABF 1 and ABF 2).
+- **Extension:** plain pynwb opened a `RoundtripVoltageClampSeries` and read its filter bandwidth.
+- **DANDI:** dandi 0.82.0, on the simulated file with subject and cell ID given, reported only "Path is not inside a Dandiset".
+- **Round trips:** all 9 unaltered files I converted were identical. `restore_check.py` held on the simulated file.
+- **pyABF comparison:** `abf_check.py` agreed on the 2 files I ran. The full set of 83 is role 1's.
+- **pyABF statements:** its source confirms that it takes an ABF 1 holding level from the first epoch levels, refuses ABF 1 float data, and times ABF 1 tags by sample interval. It imports without matplotlib, so review.md's list of requirements is sufficient for it.
 
-## Still not checked
-- PatchMaster samples against another reader, for the reason in my report: the command was blocked by auto mode, and I have not tried it another way.
+## Not checked
+- **PatchMaster samples against another reader.** I wrote a comparison with pyHEKA on its public test file, but auto mode blocked the command that would have run it, and I did not try another way. The documents already say this comparison has not been done. It would be a cheap way to close that gap, if the owner approves running pyHEKA.
+- **Clampfit and Clampex behavior**, and the NIH policy text.
 
-This replaces the "Not checked" entries in my report for HEKA's format notes and the Next 1.6 release notes. The format notes were read from the GitHub mirror, not from HEKA's own server.
+For the record:
+- The DANDI check installed dandi 0.82.0 into my scratch folder, and the run made an automatic version lookup to rig.mit.edu, which failed.
+- HEKA's PatchMaster Next 1.7.0 zip was only unpacked in my scratch folder. Nothing was installed and no HEKA program was run.
+- I read the PatchMaster files with short read-only scripts that use the snapshot's own reader. The three demo files match the SHA-256 values in docs/demonstration-public-patchmaster.md.
 
 unreached: 0

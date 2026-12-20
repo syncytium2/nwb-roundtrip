@@ -83,6 +83,8 @@ const unitsAsStated = lone("--units-as-stated"), linkByName = lone("--link-by-na
 const storedUnits: string[] = [];
 for (let u = flag("--stored-unit"); u !== undefined; u = flag("--stored-unit")) storedUnits.push(u);
 const [command, ...files] = args;
+const notKnown = args.find((x) => /^--?[a-zA-Z]/.test(x));
+if (notKnown !== undefined) fail(`there is no option ${notKnown}, or it was given twice; a file of that name is given as ./${notKnown}`);
 if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
   console.error(`--utc-offset wants the form -05:00, not "${utcOffset}"`);
   process.exit(2);
@@ -385,11 +387,11 @@ if (command === "export") {
       const same = after === before && others;
       if (!same) failed++;
       console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
-      row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} |`;
+      row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` |`;
     } catch (e) {
       failed++;
       console.log(`FAIL  ${file}: ${(e as Error).message}`);
-      row = `| ${basename(file)} | | | | | | **failed**: ${(e as Error).message.replace(/\|/g, "/").slice(0, 200)} |`;
+      row = `| ${basename(file)} | **failed**: ${(e as Error).message.replace(/\|/g, "/").slice(0, 200)} | | | | | |`;
     }
     rows.push(row);
     rmSync(to, { force: true });
@@ -402,17 +404,18 @@ if (command === "export") {
     writeFileSync(report, [
       "# Round-trip demonstration",
       "",
-      `${TOOL} ${VERSION}, Node ${process.version}, ${new Date().toISOString().slice(0, 10)}. **${summary}** (${mb(totalBytes)} in all).`,
+      `${TOOL} ${VERSION}, Node ${process.version}, ${new Date().toLocaleDateString("sv-SE")}. **${summary}** (${mb(totalBytes)} in all).`,
       "",
       "For each file: it was converted to NWB and the NWB file closed; the original was then rebuilt from the NWB file alone",
       "and written to disk; the SHA-256 of the rebuilt file was compared with the SHA-256 of the original. \"Identical\" means",
       "the two are equal, so the files are the same byte for byte. \"In series\" is the share of the original's bytes that are",
       "samples of an NWB series any NWB reader sees; the rest (headers and the like) is carried verbatim.",
       "",
-      `To repeat it on the same files or your own: \`${TOOL} verify FILE... --report REPORT.md\`. To check a converted file without`,
-      "this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py alone.",
+      `To repeat it on the same files or your own: \`node src/cli.ts verify FILE... --report REPORT.md\`. To check a converted file`,
+      "without this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py and numpy, then",
+      "opens the NWB file with pynwb.",
       "",
-      "| File | Format | Bytes | Series | In series | SHA-256 of the original | Rebuilt from the NWB file |",
+      "| File | Rebuilt from the NWB file | Format | Bytes | Series | In series | SHA-256 of the original |",
       "|---|---|---|---|---|---|---|",
       ...rows, "",
     ].join("\n"));

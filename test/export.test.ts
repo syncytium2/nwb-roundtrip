@@ -39,6 +39,14 @@ describe("the 16-bit grid", () => {
     expect(gridOf([rough(0)]).exact).toBe(false);
     expect(gridOf([new Int16Array([-5, 4, 32767])])).toEqual({ base: 0, step: 1, exact: true });
   });
+
+  it("is not claimed for a command of a few levels that it would move", () => {
+    // -81.625, 0 and 240 pA (DANDI 000934): the old test took 81.625 for the step and put 240 at 241.43
+    const near = (levels: number[]) => { const g = gridOf([Float64Array.from(levels)]); return { exact: g.exact, off: Math.max(...levels.map((x) => Math.abs(g.base + Math.round((x - g.base) / g.step) * g.step - x))) }; };
+    expect(near([-81.625, 0, 240])).toEqual({ exact: true, off: 0 });
+    for (const levels of [[0, 10, 10.05], [-70, -60.1, 33.33, 5], [0, 1, Math.PI * 10]]) { const g = near(levels); if (g.exact) expect(g.off).toBeLessThan(1e-4); }
+    expect(near([0, Math.SQRT2, Math.PI, 100 * Math.E]).exact).toBe(false);
+  });
 });
 
 describe("NWB to ABF", () => {
@@ -65,6 +73,27 @@ describe("NWB to ABF", () => {
       expect(a.start).toBe("2024-03-05T23:59:58.500");
       expect(a.flags).toEqual([]);
     }
+  });
+
+  it("writes floats when told to, though integers would do", () => {
+    const a = readAbf(made([one({ name: "r", data: new Int16Array(N).map((_, i) => i % 50), conversion: 3e-5 })], { samples: "floats" }).files[0].bytes);
+    expect([a.version, a.float]).toEqual([2, true]);
+  });
+
+  it("says why the sweeps' starts are not the NWB file's, and gives them, when they overlap", () => {
+    const at = (name: string, start: number) => one({ name, start, data: new Int16Array(N).map((_, i) => i % 9), conversion: 1e-4 });
+    const about = made([at("a", 2), at("b", 2.05)]).files[0].about;
+    expect(about.sweepStarts).toMatch(/closer together than the sweeps are long/);
+    expect(about.startsInTheNwbFile).toEqual([2, 2.05]);
+    expect(made([at("a", 2), at("b", 5)]).files[0].about.startsInTheNwbFile).toBeUndefined();
+  });
+
+  it("puts every series in an ABF or among those its .json says are left out", () => {
+    const series = [...family, one({ name: "lone", role: "stimulus", data: step(1), sweep: 77 })];
+    const { files } = made(series, { samples: "integers" });
+    const placed = files.flatMap((f) => [...(f.about.channels as { series: string[] }[]), ...(f.about.commandsInEpochTable as { series: string[] }[])].flatMap((c) => c.series));
+    expect(placed.sort()).toEqual(family.map((s) => s.path).sort());
+    expect((files[0].about.seriesLeftOut as string[]).join()).toContain("/stimulus/presentation/lone");
   });
 
   it("says in the file itself that it is not an original", () => {

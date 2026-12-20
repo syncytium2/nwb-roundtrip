@@ -411,6 +411,10 @@ async function readBundleHeader(src) {
     const extension = fixedString(h, o + 8, 8);
     if (length > 0 && extension) items.push({ extension, start, length });
   }
+  const end = Math.max(0, ...items.map((i) => i.start + i.length));
+  if (signature === "DAT2" && end > src.size) {
+    throw new Error(`This PatchMaster file is cut short: its header lists parts up to byte ${end}, and it has ${src.size}. What says how to read the samples is at the end of such a file, so it cannot be converted; look for a whole copy of it.`);
+  }
   return { signature, version, littleEndian, items };
 }
 var Rec = class {
@@ -456,6 +460,7 @@ var Tr = {
   AmplIndex: 69,
   DataFormat: 70,
   DataScaler: 72,
+  TimeOffset: 80,
   ZeroData: 88,
   YUnit: 96,
   XInterval: 104,
@@ -485,6 +490,7 @@ function toTrace(node, le, index) {
     zeroData: r.f64(Tr.ZeroData) ?? 0,
     xInterval: r.f64(Tr.XInterval) ?? NaN,
     xStart: r.f64(Tr.XStart) ?? 0,
+    timeOffset: r.f64(Tr.TimeOffset) ?? 0,
     xUnit: r.str(Tr.XUnit, 8),
     yUnit: r.str(Tr.YUnit, 8),
     interleaveSize: r.i32(Tr.InterleaveSize) ?? 0,
@@ -703,7 +709,7 @@ function parseAmplifierState(bytes, littleEndian) {
     codes
   };
 }
-var stateIsValid = (s) => s !== null && s.mode !== null && s.mode !== "NoMode";
+var stateIsValid = (s) => s !== null && s.mode !== null && s.mode !== "NoMode" && /^[ -~]*$/.test(s.stateVersion);
 function parseAmpTree(item) {
   const { root, littleEndian: le } = parseTree(item);
   return {
@@ -765,6 +771,7 @@ function stateFor(seriesRecord, littleEndian, amplIndex, ampTree) {
     if (states.length === 1 && stateIsValid(states[0].state)) {
       return { state: states[0].state, source: `.amp tree, series ${want}, state ${amplIndex}` };
     }
+    if (want !== 0) return null;
   }
   const embedded = parseAmplifierState(seriesRecord.subarray(Se2.AmplifierState), littleEndian);
   return stateIsValid(embedded) ? { state: embedded, source: "pulsed tree, series record (SeAmplifierState)" } : null;
@@ -986,6 +993,7 @@ function datSeries(plan, bytes) {
           dataScaler: trace.dataScaler,
           zeroData: trace.zeroData,
           xStart_s: trace.xStart,
+          timeOffset_s_not_applied: trace.timeOffset,
           bandwidth_Hz: trace.bandwidth,
           cSlow_F: trace.cSlow,
           rsValue_ohm: trace.rsValue,
@@ -1027,7 +1035,7 @@ function partsAmong(name, bytes, others) {
   return { companions, notTaken };
 }
 
-// node_modules/h5wasm/dist/esm/hdf5_util.js
+// ../murderboard-snapshot/node_modules/h5wasm/dist/esm/hdf5_util.js
 async function Module(moduleArg = {}) {
   var moduleRtn;
   var Module3 = moduleArg;
@@ -30777,7 +30785,7 @@ ${e}`);
 }
 var hdf5_util_default = Module;
 
-// node_modules/h5wasm/dist/esm/hdf5_hl.js
+// ../murderboard-snapshot/node_modules/h5wasm/dist/esm/hdf5_hl.js
 var Module2;
 var FS = null;
 var ready = hdf5_util_default({ noInitialRun: true }).then((result) => {
@@ -32561,9 +32569,10 @@ function readV1(b, v) {
     for (let k = 0; k < tagCount; k++) tags.push({ time: i32(tagStart + 64 * k) * tagTick, comment: text(b, tagStart + 64 * k + 4, 56), type: i16(tagStart + 64 * k + 60) });
   }
   return {
+    // nAlternateDACOutputState, the first field of the header's group on alternating episodic mode
     dacs,
     userList,
-    alternating: false,
+    alternating: extended && i16(5876) !== 0,
     tags,
     version: 1,
     versionText,
@@ -32963,7 +32972,7 @@ function planAbf(bytes) {
 
 // src/nwb.ts
 var TOOL = "nwb-roundtrip";
-var VERSION = "0.7.0";
+var VERSION = "0.7.1";
 var NDX = "ndx-roundtrip";
 var REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 var ORIGINAL = "general/original_file";

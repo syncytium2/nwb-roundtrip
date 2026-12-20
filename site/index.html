@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-4qWZhMOLCcyF8nUN0+77KcybgRyaqJwBeR/rUeNZj44='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-WD7zkgJ9CCFuvUIdspPqcb0n00a3RBO0RkabJ2o6pIs='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nwb-roundtrip: patch-clamp recordings to NWB and back, byte for byte</title>
@@ -38,6 +38,8 @@
   .methods h1 { font-size: 1.5em; margin: 16px 0 8px; }
   .methods h2 { font-size: 1.2em; margin: 22px 0 6px; }
   .methods h3 { font-size: 1.05em; margin: 16px 0 4px; }
+  .methods [id] { scroll-margin-top: 48px; }
+  @media (max-width: 700px) { .methods [id] { scroll-margin-top: 108px; } }
   .methods p { margin: 6px 0; max-width: 90ch; }
   .methods li { margin: 3px 0; max-width: 88ch; }
   .methods ul, .methods ol { padding-left: 1.4em; margin: 6px 0; }
@@ -58,7 +60,7 @@
   .flow { margin: 12px 0 18px; }
   .flowbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
   .flowbar .what { flex: 1 1 320px; }
-  .load { display: inline-block; font-weight: 600; color: #fff; background: var(--accent); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  .load { display: inline-block; font-weight: 600; color: #10151b; background: var(--accent); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
   :root[data-theme="light"] .load { color: #fff; }
   .load:hover { filter: brightness(1.1); }
   .load:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -66,7 +68,7 @@
   .panels { display: grid; grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr) 22px minmax(0, 1fr); align-items: stretch; }
   .arrow { align-self: center; text-align: center; color: var(--muted); font-size: 1.4em; }
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px 10px; min-width: 0; transition: opacity 0.2s; }
-  .panel.waiting { opacity: 0.45; }
+  .panel.waiting { opacity: 0.45; min-height: 220px; }
   .panel h3 { margin: 0 0 2px; font-size: 1.05em; }
   .panel .file { font-weight: 600; overflow-wrap: anywhere; }
   .panel .cap { color: var(--muted); font-size: 0.9em; margin: 8px 0 2px; }
@@ -106,7 +108,7 @@
   <span class="sub wide">Patch-clamp recordings to NWB and back, byte for byte</span>
   <span class="grow"></span>
   <span class="sub wide" title="The converter runs on your computer. This page loads nothing but itself.">Runs on your computer; nothing is uploaded.</span>
-  <span class="sub" id="version" title="The converter's version and its date. Born: the date of the first commit.">v0.7.0 · 2026-12-19 · born 2026-12-17</span>
+  <span class="sub" id="version" title="The converter's version and its date. Born: the date of the first commit.">v0.7.1 · 2026-12-19 · born 2026-12-17</span>
   <a class="sub" href="https://github.com/syncytium2/nwb-roundtrip/blob/main/LICENSE" title="nwb-roundtrip is under the BSD 3-Clause license">License</a>
   <a class="sub" href="#nih" title="What the tool is for: sharing data under NIH's Data Management and Sharing Policy">NIH policy</a>
   <a class="sub" href="#validation" title="What has been checked, how, and what has not">Validation</a>
@@ -117,7 +119,7 @@
 <div class="methods" id="top">
 
 <h1>Patch-clamp recordings to NWB and back, byte for byte</h1>
-<p>nwb-roundtrip converts PatchMaster <code>.dat</code> and Axon <code>.abf</code> recordings to <a href="https://www.nwb.org">NWB</a> so that the original file can be rebuilt from the NWB file, exactly.</p>
+<p>nwb-roundtrip converts PatchMaster <code>.dat</code> and Axon <code>.abf</code> recordings to <a href="https://www.nwb.org">NWB</a> so that the original file can be rebuilt from the NWB file, exactly. A recording shared as NWB can be valid and still have lost what says how to read it: the scale of the numbers, when each sweep began, what the amplifier was set to. Here the whole original goes along, and the page shows it coming back.</p>
 
 <section class="flow" aria-label="A recording, its NWB file, and the file converted back">
   <div class="flowbar">
@@ -126,7 +128,7 @@
     <span class="sub">Converted on your computer, in this page. Nothing is uploaded.</span>
   </div>
   <div class="panels">
-    <article class="panel" id="p-original"><h3>The recording</h3><p class="sub">This needs JavaScript: the converter runs in the page.</p></article>
+    <article class="panel" id="p-original"><h3>The recording</h3><noscript><p class="sub">This needs JavaScript: the converter runs in the page.</p></noscript></article>
     <div class="arrow" aria-hidden="true">→</div>
     <article class="panel" id="p-nwb"><h3>The NWB file</h3></article>
     <div class="arrow" aria-hidden="true">→</div>
@@ -135,22 +137,21 @@
   <p class="sub" id="flow-status" aria-live="polite"></p>
 </section>
 
-<p class="card flagged"><strong>Version 0: an early version.</strong> The round trip works on every file tried. Some of what the tool adds for readers is incomplete, and this page says which parts. Read <a href="#limits">what it does not do</a> before relying on it.</p>
+<p class="card flagged"><strong>Version 0: an early version.</strong> The round trip works on every whole file of a supported kind that was tried. What the tool adds for readers is incomplete: an ABF file comes back byte for byte, but its NWB file has a command waveform for step protocols only. Read <a href="#limits">what it does not do</a> before relying on it.</p>
 
 <h2>What "lossless" means here</h2>
 <p class="card claim">Convert a recording to NWB, rebuild the recording from the NWB file, and the rebuilt file is byte for byte the original.</p>
 <p>Nothing else is meant by the word. The claim is about the NWB file, not about this program: every file the tool writes records the original's size and SHA-256, so anyone who rebuilds the original, with any code, can compare.</p>
 <p>A conversion that cannot be reversed exactly is an error, not a warning. The tool rebuilds the original from the file it has just written, and compares, before it reports success.</p>
 
-<h2 id="nih">What it is for: sharing data as NIH asks</h2>
-<p>NIH's <a href="https://grants.nih.gov/grants/guide/notice-files/NOT-OD-21-013.html">Final Policy for Data Management and Sharing</a> (NOT-OD-21-013, in effect since January 25, 2023) requires a Data Management and Sharing Plan and compliance with the plan as approved. It defines scientific data as "the recorded factual material commonly accepted in the scientific community as of sufficient quality to validate and replicate research findings", and it "strongly encourages the use of established repositories". For patch-clamp recordings the repository is in practice <a href="https://dandiarchive.org">DANDI</a>, which takes NWB.</p>
-<p>A file can be valid NWB, pass every validator, and still have lost what a second lab needs to validate and replicate: the scale that turns stored numbers into amperes, when each sweep began, what the amplifier was set to. The validators check the form of the file, not whether the recording survived the conversion.</p>
-<p>This tool closes that gap in one way that can be checked. The NWB file you deposit is ordinary NWB, and it also holds the whole original recording: anyone can rebuild the file the rig wrote, byte for byte, and compare its SHA-256 with the one recorded, following instructions the file itself carries. What you share is then, provably, the recorded factual material and not a reading of it.</p>
-<p>What it does not do: it does not make a plan compliant. That is between you and your institute. And it does not supply what a recording does not hold (the subject, the cell, the time zone): you give those, and the file records that you did.</p>
-
 <h2>Why</h2>
-<p>Recordings shared as NWB are often converted long after the experiment, by tools that keep the samples and lose what says how to read them: scale factors that contradict the data, sweep times of zero, sweeps joined end to end, no amplifier settings. The samples are there and the experiment cannot be reconstructed.</p>
-<p>This tool takes the other position: nothing the acquisition program wrote may be lost, whether or not anyone has a use for it yet.</p>
+<p>A file can be valid NWB, pass every validator, and still have lost what a second lab needs. The validators check the form of the file, not whether the recording survived the conversion. We opened one file from each of eleven public datasets on 2026-12-19: three state a unit their numbers cannot be in, and in six the sweeps' start times are missing, all the same, or closer together than the sweeps are long (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/README.md#nwb-to-abf-for-programs-that-read-abf">the list</a>).</p>
+<p>This tool takes the position that nothing the acquisition program wrote may be lost, whether or not anyone has a use for it yet. Other converters read the same formats: <a href="https://github.com/byte-physics/x-to-nwb">x-to-nwb</a> (PatchMaster and ABF, with amplifier settings) and <a href="https://neuroconv.readthedocs.io">NeuroConv</a> (ABF). What this one adds is the original itself.</p>
+
+<h2 id="nih">What it is for: sharing data as NIH asks</h2>
+<p>NIH's <a href="https://grants.nih.gov/grants/guide/notice-files/NOT-OD-21-013.html">Final Policy for Data Management and Sharing</a> (NOT-OD-21-013, in effect since January 25, 2023) requires a Data Management and Sharing Plan and compliance with the plan as approved. It defines scientific data as "the recorded factual material commonly accepted in the scientific community as of sufficient quality to validate and replicate research findings", and it "strongly encourages the use of established repositories to the extent possible" for preserving and sharing them. For patch-clamp recordings the repository is in practice <a href="https://dandiarchive.org">DANDI</a>, which takes NWB.</p>
+<p>The NWB file you deposit is ordinary NWB, and it also holds the whole file you converted: anyone can rebuild that file, byte for byte, and compare its SHA-256 with the one recorded, following instructions the NWB file itself carries. That the file you converted is the one the rig wrote is for you to vouch for; the tool cannot show it.</p>
+<p>What it does not do: it does not make a plan compliant. That is between you and your institute. And it does not supply what a recording does not hold (the subject, the cell, the time zone): you give those, and the file records that you did.</p>
 
 <h2>How it works</h2>
 <p>Every byte of the original goes to exactly one of two places in the NWB file:</p>
@@ -158,14 +159,14 @@
   <li><strong>A series of recorded data</strong>, when the byte is part of a sample. Samples are stored in the numeric type the original used, with the scale to SI units, the unit, the sampling rate and the start time beside them. This is ordinary NWB that <code>pynwb</code> and other readers open.</li>
   <li><strong>A block of leftover bytes</strong>, for everything else: headers, protocol and amplifier records, padding, and anything the tool does not understand. Kept verbatim.</li>
 </ul>
-<p>Because the second place takes whatever the first does not, the conversion is lossless even for header fields the tool cannot read and file versions it has not seen.</p>
+<p>Because the second place takes whatever the first does not, header fields the tool cannot read come back too. A file whose layout it does not know, or one cut short so that its layout is gone, is refused and not converted.</p>
 
 <h2 id="check">Check it yourself, without this program</h2>
 <p>You need a program that reads HDF5. You do not need to know anything about ABF or PatchMaster files. Every NWB file carries these instructions inside itself, in full, with a Python script that carries them out (<code>/general/original_file/how_to_rebuild</code>).</p>
 <ol>
   <li>Make an empty buffer of <code>size</code> bytes. Everything named here is in the group <code>/general/original_file</code>.</li>
   <li>Copy the leftover bytes (<code>residual</code>) into the buffer. Each row of <code>residual_runs</code> gives a run's byte offset in the original and its length.</li>
-  <li>For each row of the table <code>segments</code>, write the samples of the dataset it names into the buffer at its <code>offset</code>, in the dataset's own numeric type and the row's byte order. Where channels take turns in the original, the row says how.</li>
+  <li>For each row of the table <code>segments</code>, write the samples of the dataset it names into the buffer at its <code>offset</code>, in the dataset's own numeric type and the row's byte order. Where channels take turns in the original, the row says how: turn number k, counted from 0, starts at <code>offset + k * block_skip</code>.</li>
   <li>The SHA-256 of the buffer equals the recorded <code>sha256</code>, and every byte has been written exactly once.</li>
 </ol>
 
@@ -174,33 +175,35 @@
 <table class="checks">
   <thead><tr><th>Recordings</th><th>Files</th><th>Rebuilt byte for byte</th></tr></thead>
   <tbody>
-    <tr><td>Public: the sample ABF files of the <a href="https://github.com/swharden/pyABF">pyABF</a> project (ABF 1 and ABF 2, Clampex 9.2 to 11.1)</td><td class="n">83</td><td class="ok">83 of 83</td></tr>
-    <tr><td>Real PatchMaster recordings, named with hashes: GnRH neurons, March 2020, voltage and current clamp (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-pna-2020.md">the list</a>)</td><td class="n">12</td><td class="ok">12 of 12</td></tr>
+    <tr><td>Public: the sample ABF files of the <a href="https://github.com/swharden/pyABF">pyABF</a> project (ABF 1 and ABF 2; 74 name Clampex 9.2 to 11.1, the others AxoScope, AXENGN, Fetchex or no program)</td><td class="n">83</td><td class="ok">83 of 83</td></tr>
+    <tr><td>Tony DeFazio's PatchMaster recordings of GnRH neurons, March 2020, voltage and current clamp (not public; listed with hashes: <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-pna-2020.md">the list</a>)</td><td class="n">12</td><td class="ok">12 of 12</td></tr>
     <tr><td>Public PatchMaster files: two written by PatchMaster Next (1.0.0 and 1.5.0), four by PatchMaster of 2004 to 2019 (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-public-patchmaster.md">sources and hashes</a>)</td><td class="n">6</td><td class="ok">6 of 6</td></tr>
-    <tr><td>One lab's PatchMaster recordings, 2013 to 2021 software versions, 4.0 GB (not public; an earlier version of the tool)</td><td class="n">166</td><td class="ok">166 of 166</td></tr>
-    <tr><td>A PatchMaster recording left as seven separate files by a crash</td><td class="n">1</td><td class="ok">all 7 files</td></tr>
+    <tr><td>PatchMaster recordings found on one lab computer, 2013 to 2021 software versions, 4.0 GB (not public; run with version 0.1.1)</td><td class="n">166</td><td class="ok">166 of 166</td></tr>
+    <tr><td>A PatchMaster recording left as seven separate files by a crash (not public). The bytes come back; 82.2 of its 89.8 MB are in no series, because the crash left them undescribed</td><td class="n">1</td><td class="ok">all 7 files</td></tr>
     <tr><td>ABF recordings from a second lab (not public)</td><td class="n">2</td><td class="ok">2 of 2</td></tr>
     <tr><td>A simulated PatchMaster recording, in the repository</td><td class="n">1</td><td class="ok">1 of 1</td></tr>
   </tbody>
 </table>
 </div>
 
-<h3>By readers who had only the file</h3>
-<p>Three times, a fresh AI agent was given one NWB file and nothing else: no source code, no documentation, no knowledge of the original format. Each rebuilt the original on its first try, and we compared each result with the true original, which the agent never saw. The third, working from a file that carries its own instructions, found them at the second thing it opened and rebuilt the file from the words alone.</p>
+<h3>By AI agents who had only the file</h3>
+<p>Three times, a fresh AI agent was given one NWB file and nothing else: no source code, no documentation, no knowledge of the original format. Each rebuilt the original on its first try, and we compared each result with the true original, which the agent never saw. The third, working from a file that carries its own instructions, found them at the second thing it opened and wrote its own rebuild from the written steps, having glimpsed the top of the stored script.</p>
 <p>These readers were AI agents of the same family that helped write the tool. <strong>No person outside the project has done it yet.</strong> If you try, we would like to hear what was unclear.</p>
 
 <h3>Against other software</h3>
 <ul>
-  <li><strong>pyABF:</strong> for the 83 public ABF files, every sample of every channel agrees with pyABF's reading, with the unit, sampling rate and sweep count.</li>
+  <li><strong>pyABF:</strong> for the 83 public ABF files, every sample of every channel agrees with pyABF's reading, with the unit, sampling rate and sweep count. Our ABF field offsets were taken from pyABF, so this shows we took them correctly, not that both are right.</li>
+  <li><strong>Neo:</strong> a second reader, written by others; the same samples agree on all 83 files.</li>
+  <li><strong>PatchMaster samples</strong> have not been compared with another reader.</li>
   <li><strong>pynwb:</strong> files validate with no errors, and the added fields read back.</li>
-  <li><strong>DANDI's validator and NWB Inspector:</strong> the only findings concern what a recording does not hold (subject, cell ID). Given those on the command line, DANDI's only remark is that the file is not inside a Dandiset.</li>
+  <li><strong>DANDI's validator and NWB Inspector:</strong> the only findings concern what a recording does not hold (subject, cell ID; as suggestions, experimenter, institution, keywords and a description). Given those on the command line, DANDI's only remark is that the file is not inside a Dandiset.</li>
 </ul>
 <p><a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/validation.md">The full validation record</a> says how each check was run and what was found.</p>
 
 <h2 id="limits">What the round trip does not cover</h2>
 <p>The round trip proves the original's bytes are all there. It says nothing about what the tool adds for a reader's convenience. Those additions are the tool's reading of the file, and can be wrong:</p>
 <ul>
-  <li><strong>Amplifier settings</strong> (gain, capacitance and series-resistance compensation, bias current, bridge balance) are decoded from HEKA's published layouts. Where a meaning is the tool's own reading, the file says so beside the value.</li>
+  <li><strong>Amplifier settings</strong> (gain, capacitance and series-resistance compensation, bias current, bridge balance) are decoded from HEKA's format notes. Where a meaning is the tool's own reading, the file says so beside the value. The bridge balance is one: another converter, x-to-nwb, writes a different number from the same bytes.</li>
   <li><strong>Time zone.</strong> Recordings store a clock time with no zone. The tool refuses to guess: you give one, and the file records that you did.</li>
   <li><strong>Which stimulus goes with which response</strong> is written only as you state it. The names follow <a href="https://neuroconv.readthedocs.io">NeuroConv</a>.</li>
   <li><strong>Command waveforms for ABF</strong> are made from the protocol's table for step protocols only, and are marked as made, not recorded. For ramps, trains and other protocols the NWB file holds the protocol table and no waveform.</li>
@@ -209,10 +212,11 @@
 
 <h3>Not done yet</h3>
 <ul>
-  <li><strong>PatchMaster Next 1.6 and later.</strong> HEKA changed the file layout at 1.6 and has published no description of it. No public file of that kind was found. The tool refuses one by name; it does not read it. Files from PatchMaster Next 1.0 to 1.5 are read.</li>
-  <li>Files over about 2 GB.</li>
-  <li>The converter in this page has been tried in Chromium, Firefox and Safari on the simulated file only. The command, which is the same converter, is what has been run on the recordings above.</li>
+  <li><strong>PatchMaster Next 1.6 and later.</strong> HEKA changed the file layout at 1.6 and has published no description of it. No public file of that kind was found. The tool refuses one by name; it does not read it. Files from PatchMaster Next 1.0.0 and 1.5.0 have been run and are read; the versions between have not been run.</li>
+  <li>Files over about 2 GB, and real big-endian or interleaved PatchMaster files.</li>
+  <li>Real recordings in this page: five public ones (three PatchMaster, two ABF) came back identical in Chromium. Firefox and Safari have converted the simulated file only. The command, which is the same converter, is what was run on the recordings above.</li>
   <li>PatchMaster's stimulus as NWB stimulus series (it is kept, undecoded).</li>
+  <li>A comparison with files NeuroConv or x-to-nwb makes from the same recordings.</li>
   <li>A rebuild from a file that another NWB tool has rewritten. The rebuild needs the sample datasets and <code>/general/original_file</code> as written; the recorded SHA-256 shows when they are not.</li>
 </ul>
 
@@ -226,7 +230,7 @@ npm install
 node src/cli.ts scan RECORDING.dat
 
 # convert; the original is rebuilt and compared before success is reported
-node src/cli.ts convert RECORDING.dat -o RECORDING.nwb --time-zone America/Detroit
+node src/cli.ts convert RECORDING.dat -o RECORDING.nwb --time-zone America/Detroit   # the place where the rig was
 
 # back again
 node src/cli.ts restore RECORDING.nwb -o REBUILT.dat
@@ -236,7 +240,7 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
 <p>A batch is scanned first, and nothing is converted until every question a file raises (a missing time zone, an unpaired stimulus) has your answer. There is a small Python wrapper that runs the same command.</p>
 
 <footer class="sub">
-  <p>nwb-roundtrip v0.7.0, 2026-12-19; born 2026-12-17. Written by Tony DeFazio, with Claude. BSD 3-Clause license. <a href="https://github.com/syncytium2/nwb-roundtrip">github.com/syncytium2/nwb-roundtrip</a></p>
+  <p>nwb-roundtrip v0.7.1, 2026-12-19; born 2026-12-17. Written by Tony DeFazio, with Claude. BSD 3-Clause license. <a href="https://github.com/syncytium2/nwb-roundtrip">github.com/syncytium2/nwb-roundtrip</a></p>
   <p>NWB files are written with the <code>ndx-roundtrip</code> extension, version 0.3.0, whose definition travels inside each file.</p>
 </footer>
 
@@ -269,7 +273,7 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
     function trace(t, where) {
       var box = el("div");
       if (!t) return box;
-      box.appendChild(el("p", "cap", where));
+      box.appendChild(el("p", "cap", where + (/V$/.test(t.unit) ? ": voltage" : /A$/.test(t.unit) ? ": current" : "") + " (" + t.unit + ") against time (s)"));
       var W = 320, H = 110, top = 6, bottom = 92, lo = Infinity, hi = -Infinity;
       t.lo.forEach(function (v) { if (v < lo) lo = v; }); t.hi.forEach(function (v) { if (v > hi) hi = v; });
       if (!(hi > lo)) { hi = lo + 1; }
@@ -287,10 +291,12 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
       return box;
     }
     function strip(share, caption) {
+      // rounded, so that stretches wholly of samples, whose shares differ in the last digit, are one bar
+      share = share.map(function (v) { return Math.round(v * 1e6) / 1e6; });
       var box = el("div"), n = share.length, s = 0;
       share.forEach(function (v) { s += v; });
-      box.appendChild(el("p", "cap", caption + " Samples are " + (100 * s / n).toFixed(1) + "% of it (blue); everything else is gray."));
-      var g = svg("svg", { viewBox: "0 0 " + n + " 12", preserveAspectRatio: "none", class: "strip", role: "img", "aria-label": "Where the samples sit in the file" });
+      box.appendChild(el("p", "cap", caption + " Samples are " + (100 * s / n).toFixed(1) + "% of it (blue); headers and everything else are gray. This is a map, not a progress bar."));
+      var g = svg("svg", { viewBox: "0 0 " + n + " 12", preserveAspectRatio: "none", class: "strip", "shape-rendering": "crispEdges", role: "img", "aria-label": "Where the samples sit in the file" });
       g.style.height = "14px";
       g.appendChild(svg("rect", { x: 0, y: 0, width: n, height: 12, class: "o" }));
       // one bar for each run of stretches with the same share, so that no seam shows between them
@@ -334,7 +340,7 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
       row(dl, "Not samples", bytes(o.otherBytes) + ": " + o.residualNote);
       row(dl, "Parts", o.companions.map(function (c) { return c.name + " (" + bytes(c.size) + ")"; }).join(", "));
       row(dl, "Not taken", o.notTaken.join(", "));
-      row(dl, "As it is", o.acceptedAsIs.join("; "));
+      row(dl, "Left out", o.acceptedAsIs.join("; "));
       if (o.notes.length) {
         var det = el("details"); det.appendChild(el("summary", "sub", "Notes for readers (" + o.notes.length + ")"));
         o.notes.forEach(function (n) { det.appendChild(el("p", "sub", n)); });
@@ -416,7 +422,15 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
           if (r.kind === "progress") say(r.say + "…");
           else if (r.kind === "questions") questions(r, current.files);
           else if (r.kind === "done") show(r, current.demo);
-          else { say(r.message, true); if (!current.demo) fresh(panels.original, "The recording").appendChild(el("p", "sub", "Nothing was converted.")); }
+          else {
+            say(r.message, true);
+            if (current.demo) return;
+            source.textContent = "Your recording could not be converted.";
+            var refused = fresh(panels.original, "The recording");
+            refused.appendChild(el("div", "file", current.files.map(function (f) { return f.name; }).join(", ")));
+            refused.appendChild(el("p", "sub", "Nothing was converted. The reason is below."));
+            waiting("None: nothing was converted.");
+          }
         };
       }
       current = { files: files, demo: demo };
@@ -436,6 +450,8 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
         .then(function (files) { run(files, {}, false); }, function (e) { say("The file could not be read: " + e.message, true); });
     });
     say("Converting the demonstration file in this page…");
+    fresh(panels.original, "The recording").appendChild(el("p", "sub", "simulated-lp.dat, being read…"));
+    waiting("Being made from the recording…");
     fetch("/demo/simulated-lp.dat").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
       .then(function (b) { run([{ name: "simulated-lp.dat", bytes: b }], { timeZone: "UTC" }, true); }, function (e) { say("The demonstration file did not load: " + e.message, true); });
   })();

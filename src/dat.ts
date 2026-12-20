@@ -155,7 +155,7 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
         // what the trace record says about itself, as stored: not applied to the samples
         comments: {
           recordingMode: trace.recordingMode, amplIndex: trace.amplIndex, adcChannel: trace.adcChannel, dataFormat: trace.dataFormat,
-          dataScaler: trace.dataScaler, zeroData: trace.zeroData, xStart_s: trace.xStart, bandwidth_Hz: trace.bandwidth,
+          dataScaler: trace.dataScaler, zeroData: trace.zeroData, xStart_s: trace.xStart, timeOffset_s_not_applied: trace.timeOffset, bandwidth_Hz: trace.bandwidth,
           cSlow_F: trace.cSlow, rsValue_ohm: trace.rsValue, holding: trace.holding,
           sweepTime_stamp: sweep.time, sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
           amplifier: amps.comments(kind.type, t),

@@ -227,13 +227,15 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
   }
   if (questions.length) return { questions };
 
-  const float = rounds && choices.samples === "floats";
+  // asked for only when integers would round, and done whenever the person says it
+  const float = choices.samples === "floats";
   const clock = clockOf(nwb.reference);
   const stem = from.name.replace(/\.nwb$/i, ""), digits = Math.max(3, String(made.length).length);
   const files = made.map(({ run, channels, dacs, commands }, k): ExportedAbf => {
     // starts are the file's when it gives them and they leave room for each sweep; else the sweeps are put end to end
     const seconds = run[0].length / run[0].rate, t0 = run[0].start;
-    const real = run.every((s, i) => s.start !== null && (i === 0 || s.start - run[i - 1].start! >= seconds - 1e-3));
+    const given = run.every((s) => s.start !== null);
+    const real = given && run.every((s, i) => i === 0 || s.start! - run[i - 1].start! >= seconds - 1e-3);
     const when = new Date(clock.wall + (t0 ?? 0) * 1000);
     const p2 = (n: number) => String(n).padStart(2, "0");
     const protocol = run[0].protocol;
@@ -264,10 +266,14 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
         choices,
         samples: float ? "32-bit floats" : channels.every((c) => c.grid.exact) ? "16-bit integers, on the samples' own grid" : "16-bit integers, rounded",
         startOfFile: `${nwb.reference}${t0 === null ? ", the NWB file's start: it gives no time for each sweep" : ` + ${t0} s`}`,
-        sweepStarts: real ? "as the NWB file gives them" : "not known; the sweeps are placed end to end",
+        sweepStarts: real ? "as the NWB file gives them"
+          : given ? "the NWB file's starts are closer together than the sweeps are long, which an ABF cannot hold; the sweeps are placed end to end"
+          : "not known: the NWB file gives no start for each sweep, or the same one for all; the sweeps are placed end to end",
+        ...(given && !real ? { startsInTheNwbFile: run.map((s) => s.start) } : {}),
         channels: channels.map((c) => ({ name: c.name, unit: c.unit, largestChange: float ? c.hereFloat : c.here, series: c.parts.map((p) => p.series.path) })),
         commandsInEpochTable: dacs.map((d, i) => ({ output: d.name, unit: d.unit, drives: channels[commands[i]].name, series: run.map((s) => s.stimuli[commands[i]]!.path) })),
         notInTheAbf: ["the subject", "electrode and amplifier details", "NWB's tables of sweeps and conditions", "the time zone (see startOfFile)"],
+        seriesLeftOut: leftOut,
       },
     };
   });

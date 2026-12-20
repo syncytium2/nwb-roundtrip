@@ -14,6 +14,13 @@ function relabeled(version: string, fileFormat: number): Uint8Array {
   return b;
 }
 
+describe("a bundle cut short", () => {
+  it("is refused, and the message says that it is cut short", async () => {
+    const whole = fixture();
+    for (const n of [whole.length >> 1, whole.length - 4000]) await expect(openHeka(bufferSource(whole.slice(0, n)))).rejects.toThrow(/cut short.*look for a whole copy/);
+  });
+});
+
 describe("PatchMaster Next", () => {
   it("versions 1.0 to 1.5 have PatchMaster's layout and are read; classic versions are untouched", async () => {
     // the version texts of real files: Next 1.0.0, Next 1.5.0, classic of 2016 and 2019, and one of 2004 with two numbers

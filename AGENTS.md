@@ -114,4 +114,6 @@ version changes. Only public and simulated files go in it; never a recording of 
   `docs/adr/2026-12-19-6ba4-an-nwb-file-is-exported-to-abf-for-programs-that-read-abf-as.md`). Never call it lossless or a restore. After
   changing it: `PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/export_check.py FILE.nwb ABF...` (wants `neo` in that
   environment), on files from several labs; the README names the dandisets.
+- `node scripts/site-check.mjs OUTDIR RECORDING...`: public recordings converted in the page, in headless Chromium.
+- `docs/status.md` is the full table of what is and is not done; the README has its short form. Change both.
 - `~/.venvs/nwb/bin/pynwb-validate FILE.nwb`, `~/.venvs/nwb/bin/nwbinspector FILE.nwb`.

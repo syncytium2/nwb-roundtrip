@@ -44,9 +44,12 @@ describe("PatchMaster bundle to NWB and back", () => {
       expect(data.dtype).toBe("<h");
       const v = data.value as Int16Array;
       expect(v.length).toBe(60000);
-      // the first sample is the int16 at the trace's offset in the original (little-endian), untouched
-      const at = Number(((f.get("general/original_file/segments/offset") as InstanceType<typeof h5wasm.Dataset>).value as BigInt64Array)[0]);
-      expect(v[0]).toBe(new DataView(original.buffer).getInt16(at, true));
+      // values and places written here by hand (od -td2 -j256), not taken from the map the converter wrote
+      expect([...v.slice(0, 5)]).toEqual([-31, -48, -16, -19, -57]);
+      expect([...v.slice(-2)]).toEqual([-88, -67]);
+      const second = (f.get("acquisition/g1_s2_sw1_t1/data") as InstanceType<typeof h5wasm.Dataset>).value as Int16Array;
+      expect([...second.slice(0, 5)]).toEqual([-72, -31, 8, -5, -30]);
+      expect(new DataView(original.buffer).getInt16(120256, true)).toBe(-72);
       expect(data.attrs.unit.value).toBe("amperes");
       expect(data.attrs.conversion.value).toBe(1e-13);
       const start = f.get("acquisition/g1_s2_sw1_t1/starting_time") as InstanceType<typeof h5wasm.Dataset>;

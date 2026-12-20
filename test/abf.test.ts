@@ -140,6 +140,14 @@ describe("ABF layout", () => {
     expect(plan.series[0].conversion).toBeCloseTo(10 / 32768 / 0.0025, 6);
   });
 
+  it("an ABF 1 protocol that alternates its outputs is seen, at the byte Axon's header gives", () => {
+    const b = abf1(), v = new DataView(b.buffer);
+    v.setInt16(5876, 0, true);
+    expect(readAbf(b).alternating).toBe(false);
+    v.setInt16(5876, 1, true);
+    expect(readAbf(b).alternating).toBe(true);
+  });
+
   it("a date that is not a date gives no start", () => {
     expect(readAbf(abf1({ date: 0 })).start).toBeNull();
   });

@@ -54,6 +54,8 @@ export interface HekaTrace {
   zeroData: number;
   xInterval: number;
   xStart: number;
+  /** HEKA's time offset of the trace, in seconds (half a sample for a compressed one). Stored, not applied to the start. */
+  timeOffset: number;
   xUnit: string;
   yUnit: string;
   /** Bytes per interleave block; 0 when the samples are contiguous. */
@@ -172,6 +174,12 @@ async function readBundleHeader(src: ByteSource) {
     const extension = fixedString(h, o + 8, 8);
     if (length > 0 && extension) items.push({ extension, start, length });
   }
+  // the trees come after the samples, so a bundle cut short has lost what says how to read it
+  const end = Math.max(0, ...items.map((i) => i.start + i.length));
+  if (signature === "DAT2" && end > src.size) {
+    throw new Error(`This PatchMaster file is cut short: its header lists parts up to byte ${end}, and it has ${src.size}. ` +
+      "What says how to read the samples is at the end of such a file, so it cannot be converted; look for a whole copy of it.");
+  }
   return { signature, version, littleEndian, items };
 }
 
@@ -206,7 +214,7 @@ const Se = { Label: 4, Comment: 36, SeriesCount: 116, Time: 136 } as const;
 const Sw = { Label: 4, StimCount: 40, SweepCount: 44, Time: 48, Timer: 56, Temperature: 96 } as const;
 const Tr = {
   Label: 4, Data: 40, DataPoints: 44, RecordingMode: 68, AmplIndex: 69, DataFormat: 70,
-  DataScaler: 72, ZeroData: 88, YUnit: 96, XInterval: 104, XStart: 112, XUnit: 120,
+  DataScaler: 72, TimeOffset: 80, ZeroData: 88, YUnit: 96, XInterval: 104, XStart: 112, XUnit: 120,
   Bandwidth: 144, CSlow: 176, RsValue: 192, AdcChannel: 222,
   InterleaveSize: 292, InterleaveSkip: 296, TrHolding: 408,
 } as const;
@@ -227,6 +235,7 @@ function toTrace(node: TreeNode, le: boolean, index: number): HekaTrace {
     zeroData: r.f64(Tr.ZeroData) ?? 0,
     xInterval: r.f64(Tr.XInterval) ?? NaN,
     xStart: r.f64(Tr.XStart) ?? 0,
+    timeOffset: r.f64(Tr.TimeOffset) ?? 0,
     xUnit: r.str(Tr.XUnit, 8),
     yUnit: r.str(Tr.YUnit, 8),
     interleaveSize: r.i32(Tr.InterleaveSize) ?? 0,

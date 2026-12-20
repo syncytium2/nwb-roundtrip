@@ -135,7 +135,7 @@ export interface HekaFile {
 //   BundleItems 64  12 x { Start int32, Length int32, Extension char[8] }
 //
 // PatchMaster Next 1.6 and later write another layout. HEKA: "Data created with PATCHMASTER NEXT 1.6 (or more recent)
-// can NOT be opened with PATCHMASTER software." HEKA has published no description of it; the open reader pyHEKA gives
+// can NOT be opened with PATCHMASTER software." No description of it by HEKA was found (2026-12-18); the open reader pyHEKA gives
 // it as format 2000, with 24-byte bundle items (64-bit start and length) and a longer trace record. No such file has
 // been read here, so one is refused by name and not read as if it had the layout above (Tony, 2026-12-18).
 
@@ -408,9 +408,16 @@ const WINDOWS_TO_UNIX = 11644473600; // seconds from 1601-01-01 to 1970-01-01
  * clock (wallClock) is 6 h 28 min 16 s earlier than this. See docs/parity.md.
  */
 export function acquisitionClock(stored: number): string {
-  let t = stored - JAN_FIRST_1990;
-  if (t < 0) t += 4294967296;
-  return new Date((t + MAC_BASE - WINDOWS_TO_UNIX) * 1000).toISOString().replace("Z", "");
+  return new Date((clockSeconds(stored) + MAC_BASE - WINDOWS_TO_UNIX) * 1000).toISOString().replace("Z", "");
+}
+
+/**
+ * A PatchMaster time stamp as seconds on one line, after HEKA's step that adds 2^32 to a negative one. Subtract and
+ * compare these, never the stored stamps: in one file (FMN_DemoData.dat) the stamps lie on both sides of that step.
+ */
+export function clockSeconds(stored: number): number {
+  const t = stored - JAN_FIRST_1990;
+  return t < 0 ? t + 4294967296 : t;
 }
 
 /**

@@ -56,6 +56,9 @@ def check(nwb, original):
             g = h[paths[i]]
             d = g if isinstance(g, h5py.Dataset) else g["data"]
             x = d[:].astype(np.float64) * float(d.attrs["conversion"])
+            if int(start) not in limits:
+                differ.append(f"{paths[i]}: no trace of the original starts at byte {int(start)}")
+                continue
             lo, hi, zero = limits[int(start)]
             if not len(x) or (lo == 0 and hi == 0):
                 none += 1

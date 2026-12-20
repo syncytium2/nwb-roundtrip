@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-gZfUO9v4gH56GpiuyB8CV8/0H+fq7ujQn0VLgVhGafg='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-UIv2/JAIfOzIX7jAwiSsrvn/5LTm13QmmkzaruUM5S8='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nwb-roundtrip: patch-clamp recordings to NWB and back, byte for byte</title>
@@ -155,7 +155,7 @@
 <p>A conversion that cannot be reversed exactly is an error, not a warning. The tool rebuilds the original from the file it has just written, and compares, before it reports success.</p>
 
 <h2>Why</h2>
-<p>Validators check the form of an NWB file, not whether the recording survived the conversion. We opened one file from each of eleven public datasets on 2026-12-19. All eleven pass NWB's own validator. Three state a unit their numbers cannot be in. In six no sweep's start time can be used as given: they are missing, all the same, or closer together than the sweeps are long. In two more, some sweeps overlap (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/README.md#nwb-to-abf-for-programs-that-read-abf">the list</a>). We do not have the originals, so we cannot say whether a conversion lost these or the rig never recorded them. Without the original, nobody can.</p>
+<p>Validators check the form of an NWB file, not whether the recording survived the conversion. We opened one file from each of eleven public datasets on 2026-12-19. All eleven pass NWB's own validator. Three state a unit their numbers cannot be in. In six the sweeps' start times cannot be used as given: they are missing, all the same, or closer together than the sweeps are long. In two more, some sweeps overlap (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/README.md#nwb-to-abf-for-programs-that-read-abf">the list</a>). We do not have the originals, so we cannot say whether a conversion lost these or the rig never recorded them. Without the original, nobody can.</p>
 <p>This tool takes the position that nothing the acquisition program wrote may be lost, whether or not anyone has a use for it yet. Other converters read the same formats: <a href="https://github.com/byte-physics/x-to-nwb">x-to-nwb</a> (PatchMaster and ABF, with amplifier settings) and <a href="https://neuroconv.readthedocs.io">NeuroConv</a> (ABF). What this one adds is the original itself.</p>
 
 <h2 id="nih">What it is for: sharing recordings</h2>
@@ -212,7 +212,7 @@
 <table class="checks">
   <thead><tr><th>Recordings</th><th>Files</th><th>Rebuilt byte for byte</th></tr></thead>
   <tbody>
-    <tr><td>Public: the sample ABF files of the <a href="https://github.com/swharden/pyABF">pyABF</a> project (ABF 1 and ABF 2; 74 name Clampex 9.2 to 11.1, the others AxoScope, AXENGN, Fetchex or no program)</td><td class="n">83</td><td class="ok">83 of 83</td></tr>
+    <tr><td>Public: the sample ABF files of the <a href="https://github.com/swharden/pyABF">pyABF</a> project (ABF 1 and ABF 2; 74 name Clampex, Axon's recording program, 9.2 to 11.1; the others AxoScope, AXENGN, Fetchex or no program)</td><td class="n">83</td><td class="ok">83 of 83</td></tr>
     <tr><td>Tony DeFazio's PatchMaster recordings of GnRH neurons, March 2020, voltage and current clamp (not public; listed with hashes: <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-pna-2020.md">the list</a>)</td><td class="n">12</td><td class="ok">12 of 12</td></tr>
     <tr><td>Public PatchMaster files: two written by PatchMaster Next (1.0.0 and 1.5.0), four by PatchMaster of 2004 to 2019 (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-public-patchmaster.md">sources and hashes</a>)</td><td class="n">6</td><td class="ok">6 of 6</td></tr>
     <tr><td>Public PatchMaster recordings that two other laboratories published on Zenodo in three records, 1.65 GB; 22 of the 24 that came back are from one of the two (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-zenodo-patchmaster.md">sources and hashes</a>). Two were refused: what says how to read them was not published with them</td><td class="n">26</td><td class="ok">24 of 26</td></tr>
@@ -384,7 +384,7 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
       row(dl, "Recorded", o.start ? o.start.replace("T", " ") + ", by the rig's clock" : "the file does not say");
       row(dl, "NWB series", o.kinds.slice(0, 4).join("; ") + (o.kinds.length > 4 ? "; and " + (o.kinds.length - 4) + " more kinds" : ""));
       row(dl, "Electrodes", o.electrodes.join(", "));
-      row(dl, "Amplifier", o.amplifierSettings ? "settings for " + o.amplifierSettings + " of " + o.series + " series" : "");
+      row(dl, "Amplifier", o.amplifierSettings ? "settings for " + o.amplifierSettings + " of " + o.series + " NWB series" : "");
       row(dl, "Commands", o.stimulus ? o.stimulus + " made from the protocol" : "");
       row(dl, "Tags", o.annotations ? String(o.annotations) : "");
       row(dl, "Not samples", bytes(o.otherBytes) + ": " + o.residualNote);
@@ -420,7 +420,7 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
       dh.appendChild(el("dt", "", "Rebuilt")); dh.appendChild(el("dd", "hash", x.sha256));
       dh.appendChild(el("dt", "", "")); dh.appendChild(el("dd", "sub", "SHA-256 of each. The NWB file records the original's, so anyone can check, with any program."));
       x.companions.forEach(function (c) { row(dh, c.name, bytes(c.size) + (c.same ? ", identical" : ", NOT identical")); });
-      b.appendChild(strip(x.strip, "The rebuilt file, by the NWB file's own map"));
+      b.appendChild(strip(x.strip, "Every byte put back, first to last: samples from the series, the rest from residual"));
       r.rebuilt.forEach(function (f) { b.appendChild(download(f.name, f.bytes)); });
       say(demo ? "" : "Done: " + o.name + " converted to NWB and back on this computer. Nothing was uploaded.");
     }

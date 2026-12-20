@@ -109,6 +109,8 @@ version changes. Only public and simulated files go in it; never a recording of 
   value PatchMaster stored for each trace. Run it on the public recordings (`docs/demonstration-zenodo-patchmaster.md`,
   `docs/demonstration-public-patchmaster.md`) after any change to how samples or their scale are written; the counts are in
   `docs/status.md`.
+- `~/.venvs/nwb/bin/python tools/clock_check.py FILE.nwb...`: PatchMaster sweep starts worked out again from the stored stamps. Run it
+  with `scale_check.py`, on the public recordings, `FMN_DemoData.dat` above all (its stamps lie on both sides of HEKA's 2^32 step).
 - `~/.venvs/nwb/bin/python tools/restore_check.py FILE.nwb [ORIGINAL]`: the independent check. For a recording of
   several files ORIGINAL is the `.dat`; the parts are compared with the files beside it.
 - A PatchMaster recording left as separate files: `convert`, `describe` and `verify` take its `.dat` and find the parts

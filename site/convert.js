@@ -350,22 +350,22 @@ function fixedString(bytes, offset, width) {
 // src/hekaTree.ts
 var TREE_MAGIC = 1416783205;
 function parseTree(buf) {
-  const view2 = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let littleEndian;
-  if (view2.getUint32(0, true) === TREE_MAGIC) littleEndian = true;
-  else if (view2.getUint32(0, false) === TREE_MAGIC) littleEndian = false;
+  if (view.getUint32(0, true) === TREE_MAGIC) littleEndian = true;
+  else if (view.getUint32(0, false) === TREE_MAGIC) littleEndian = false;
   else throw new Error('Tree does not start with "Tree"');
-  const levels = view2.getInt32(4, littleEndian);
+  const levels = view.getInt32(4, littleEndian);
   if (levels <= 0 || levels > 16) throw new Error(`Implausible tree depth ${levels}`);
   const sizes = [];
-  for (let i = 0; i < levels; i++) sizes.push(view2.getInt32(8 + 4 * i, littleEndian));
+  for (let i = 0; i < levels; i++) sizes.push(view.getInt32(8 + 4 * i, littleEndian));
   let pos = 8 + 4 * levels;
   const readNode = (level) => {
     const size = sizes[level];
     if (pos + size + 4 > buf.byteLength) throw new Error("Tree runs past the end of its item");
     const bytes = buf.subarray(pos, pos + size);
     pos += size;
-    const nChildren = view2.getInt32(pos, littleEndian);
+    const nChildren = view.getInt32(pos, littleEndian);
     pos += 4;
     const children = [];
     if (level + 1 < levels) {
@@ -405,14 +405,14 @@ async function readBundleHeader(src) {
   }
   const version = fixedString(h, 8, 32);
   const littleEndian = signature === "DAT2" ? h[52] !== 0 : false;
-  const view2 = new DataView(h.buffer, h.byteOffset, h.byteLength);
-  const refused = signature === "DAT2" ? newerLayout(version, view2.getInt32(56, littleEndian)) : null;
+  const view = new DataView(h.buffer, h.byteOffset, h.byteLength);
+  const refused = signature === "DAT2" ? newerLayout(version, view.getInt32(56, littleEndian)) : null;
   if (refused) throw new Error(refused);
   const items = [];
   for (let i = 0; i < 12; i++) {
     const o = 64 + 16 * i;
-    const start = view2.getInt32(o, littleEndian);
-    const length = view2.getInt32(o + 4, littleEndian);
+    const start = view.getInt32(o, littleEndian);
+    const length = view.getInt32(o + 4, littleEndian);
     const extension = fixedString(h, o + 8, 8);
     if (length > 0 && extension) items.push({ extension, start, length });
   }
@@ -570,9 +570,11 @@ var JAN_FIRST_1990 = 1580970496;
 var MAC_BASE = 9561652096;
 var WINDOWS_TO_UNIX = 11644473600;
 function acquisitionClock(stored) {
-  let t = stored - JAN_FIRST_1990;
-  if (t < 0) t += 4294967296;
-  return new Date((t + MAC_BASE - WINDOWS_TO_UNIX) * 1e3).toISOString().replace("Z", "");
+  return new Date((clockSeconds(stored) + MAC_BASE - WINDOWS_TO_UNIX) * 1e3).toISOString().replace("Z", "");
+}
+function clockSeconds(stored) {
+  const t = stored - JAN_FIRST_1990;
+  return t < 0 ? t + 4294967296 : t;
 }
 
 // src/hekaAmp.ts
@@ -783,7 +785,7 @@ function stateFor(seriesRecord, littleEndian, amplIndex, ampTree) {
 }
 
 // src/datAmp.ts
-var BRIDGE_ASSUMPTION = `ASSUMED: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: "Rs Comp becomes a 'bridge' adjustment"), and that sRsValue is the resistance compensated, in ohms (HEKA's format notes name the field and do not define it; its PatchMaster manual of June 2023 defines the trace's value of the same name as "Compensated Series resistance value"; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Consistent on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) the value written is 95 percent of the stored series resistance, and the experimenter remembers 95 percent as the bridge setting (2026-12-18; there is no written note). In one public file from another amplifier, HEKA's FMN_DemoData.dat (PatchMaster Next 1.5.0), it is sRsFraction / sGSeries too, and nobody has said what was set.`;
+var BRIDGE_ASSUMPTION = `ASSUMED: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: "Rs Comp becomes a 'bridge' adjustment"), and that sRsValue is the resistance compensated, in ohms (HEKA's format notes name the field and do not define it; its PatchMaster manual of June 2023 defines the trace's value of the same name as "Compensated Series resistance value"; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Consistent on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) where it is not 0 the value written is 95 percent of the stored series resistance in the series looked at (how many was not recorded), and the experimenter remembers 95 percent as the bridge setting (2026-12-18; there is no written note). In one public file from another amplifier, HEKA's FMN_DemoData.dat (PatchMaster Next 1.5.0), it is sRsFraction / sGSeries too, and nobody has said what was set.`;
 function standardFields(type, found, trace) {
   if (!found) return [];
   const s = found.state;
@@ -915,11 +917,11 @@ async function planDat(bytes, companions = []) {
   const heka = await openHeka(bufferSource(bytes), pul ? { pul: bufferSource(pul) } : {});
   const traces = [];
   let sweepNumber = 0;
-  let startStamp = Infinity;
+  let earliest = null;
   for (const group of heka.groups) for (const series of group.series) for (const sweep of series.sweeps) {
     const stampFrom = isTime(sweep.time) ? "sweep" : isTime(series.time) ? "series" : "not set";
     const stamp = stampFrom === "series" ? series.time : sweep.time;
-    if (stampFrom !== "not set") startStamp = Math.min(startStamp, stamp);
+    if (stampFrom !== "not set" && (earliest === null || clockSeconds(stamp) < clockSeconds(earliest))) earliest = stamp;
     for (const trace of sweep.traces) {
       const name = `g${group.index}_s${series.index}_sw${sweep.index}_t${trace.index}`;
       const interleaved = trace.interleaveSize > 0;
@@ -944,8 +946,7 @@ async function planDat(bytes, companions = []) {
     }
     sweepNumber++;
   }
-  const known = Number.isFinite(startStamp);
-  return { heka, traces, start: known ? acquisitionClock(startStamp) : null, startStamp: known ? startStamp : 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
+  return { heka, traces, start: earliest === null ? null : acquisitionClock(earliest), startStamp: earliest ?? 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
 }
 var DTYPE = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
 function madeHow(t, littleEndian) {
@@ -980,6 +981,17 @@ function undescribed(plan, size) {
   }
   return { before, between, after, afterStart };
 }
+function oddClock(plan) {
+  const timed = plan.traces.filter((t) => t.stampFrom !== "not set");
+  if (!timed.length) return [];
+  const clocks = timed.map((t) => acquisitionClock(t.stamp)), last = clocks.reduce((a, b) => b > a ? b : a);
+  const early = new Set(timed.filter((_, i) => clocks[i] < "1980").map((t) => t.sweepNumber)).size;
+  const days = (Date.parse(last + "Z") - Date.parse(plan.start + "Z")) / 864e5;
+  return [
+    ...early ? [`${early} sweep(s) have a clock time before 1980 (the earliest is ${plan.start.slice(0, 10)}), which cannot be right. It is written as the file gives it.`] : [],
+    ...days > 366 ? [`The sweeps' clock times run from ${plan.start.slice(0, 10)} to ${last.slice(0, 10)}: recordings of different days in one file, or a clock that was wrong. The NWB file's session starts at the earliest.`] : []
+  ];
+}
 function datSeries(plan, bytes) {
   const { heka } = plan;
   const amps = readAmplifiers(bytes, heka, plan.ampFile);
@@ -989,7 +1001,8 @@ function datSeries(plan, bytes) {
   const bySeries = sweepsFrom("series"), untimed = sweepsFrom("not set");
   const remarks = [
     ...bySeries ? [`${bySeries} sweep(s) have no clock time of their own in the file. Each is given the time of the series it is in, so the sweeps of such a series share one start.`] : [],
-    ...untimed ? [`${untimed} sweep(s) have no clock time in the file, nor has their series: their start times mean nothing.`] : []
+    ...untimed ? [`${untimed} sweep(s) have no clock time in the file, nor has their series: their start times mean nothing.`] : [],
+    ...oddClock(plan)
   ];
   const zeroed = plan.traces.filter((t) => t.trace.zeroData !== 0).length;
   const zeroNote = zeroed ? `PatchMaster stored a zero offset for ${zeroed} of the ${plan.traces.length} traces. It is given in the series' comments (zeroData_not_applied, in the trace's unit) and is not subtracted from the samples. PatchMaster subtracts it on its screen and in its exports when "Subtract Zero Offset" is on, so its numbers can differ from these by that amount.` : "";
@@ -1042,7 +1055,7 @@ function datSeries(plan, bytes) {
         dtype: DTYPE[trace.dataFormat],
         conversion: trace.dataScaler,
         offset: 0,
-        startingTime: (t.stampFrom === "not set" ? 0 : t.stamp - plan.startStamp) + trace.xStart,
+        startingTime: (t.stampFrom === "not set" ? 0 : clockSeconds(t.stamp) - clockSeconds(plan.startStamp)) + trace.xStart,
         rate: 1 / trace.xInterval,
         segment: t.segment,
         settings: amps.settings(kind.type, t),
@@ -26174,9 +26187,9 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
     stringToUTF8(str, ret, size);
     return ret;
   };
-  var initRandomFill = () => (view2) => crypto.getRandomValues(view2);
-  var randomFill = (view2) => {
-    (randomFill = initRandomFill())(view2);
+  var initRandomFill = () => (view) => crypto.getRandomValues(view);
+  var randomFill = (view) => {
+    (randomFill = initRandomFill())(view);
   };
   var PATH_FS = { resolve: (...args) => {
     var resolvedPath = "", resolvedAbsolute = false;
@@ -30180,10 +30193,10 @@ ${e}`);
   __emval_invoke_i64.sig = "jppppp";
   var __emval_new_array = () => Emval.toHandle([]);
   __emval_new_array.sig = "p";
-  var __emval_new_array_from_memory_view = (view2) => {
-    view2 = Emval.toValue(view2);
-    var a = new Array(view2.length);
-    for (var i2 = 0; i2 < view2.length; i2++) a[i2] = view2[i2];
+  var __emval_new_array_from_memory_view = (view) => {
+    view = Emval.toValue(view);
+    var a = new Array(view.length);
+    for (var i2 = 0; i2 < view.length; i2++) a[i2] = view[i2];
     return Emval.toHandle(a);
   };
   __emval_new_array_from_memory_view.sig = "pp";
@@ -33430,10 +33443,6 @@ async function nwbToOriginal(path) {
 // src/page.ts
 var COLUMNS = 320;
 var BINS = 240;
-var view = (bytes, dtype) => {
-  const b = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  return dtype === "<h" ? new Int16Array(b) : dtype === "<i" ? new Int32Array(b) : dtype === "<f" ? new Float32Array(b) : new Float64Array(b);
-};
 function display(unit) {
   if (unit === "volts") return { unit: "mV", factor: 1e3 };
   if (unit === "amperes") return { unit: "pA", factor: 1e12 };
@@ -33461,7 +33470,7 @@ function envelope(label, values, conversion, offset, unit, rate) {
 function traceFromBytes(file, s) {
   const seg = s.segment;
   const native = swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian);
-  return envelope(s.name, view(native, s.dtype), s.conversion, s.offset, s.unit, s.rate);
+  return envelope(s.name, asTyped(native, s.dtype), s.conversion, s.offset, s.unit, s.rate);
 }
 function stripOf(size, segments) {
   const samples = new Float64Array(BINS);

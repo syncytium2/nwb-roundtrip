@@ -155,7 +155,7 @@ another reader: none has been compared.
 
 ### 6. The program's own tests
 
-105 automated tests, run before every deploy, on simulated and made-up data only.
+107 automated tests, run before every deploy, on simulated and made-up data only.
 
 ### 7. The page, in a browser
 
@@ -179,10 +179,10 @@ ABF files (`tools/export_check.py`; the table is in the [README](../README.md#nw
 - Every patch-clamp series in the ten NWB files is in an ABF, by pynwb's list of them.
 - None of the 562 pairs of a stimulus and a recording is contradicted by the NWB file. 277 (000025 and 000148) are the pairs its
   `IntracellularRecordingsTable` states; 279 are held to its sweep numbers or start times; 6 (001789) rest on names alone. An export
-  with two stimuli exchanged fails the check.
+  with two stimuli exchanged fails the check, except where only names support the pairs.
 
 Of five public PatchMaster recordings converted by this tool, four were exported and agree (`HEKA_Example_File`, `FMN_DemoData`,
-`2026-05-19_001`, `Evoked_APs`). `DemoData` holds no amplifier series and is refused.
+`2026-05-19_001`, `Evoked_APs`; `FMN_DemoData` with `--samples integers`). `DemoData` holds no amplifier series and is refused.
 
 **ABF files exported with 0.7.0 should be made again.** It wrote some commands of a few levels up to 1.4 pA off (in 000934, 240 pA as 241.4)
 while calling them exact. The check then took its tolerance from the export's own statement and passed them. Both are
@@ -218,7 +218,8 @@ Where the original stores a value behind one of these, the NWB file keeps it as 
 ## Not yet done
 
 - **PatchMaster Next 1.6 and later.** HEKA changed the file layout at 1.6 and has published no description of it
-  that we found; the open reader pyHEKA has its own. No public file was found (2026-12-18). The tool recognizes
+  that we found: HEKA's server for its format notes did not answer on 2026-12-19, and we have not asked HEKA. The open reader
+  pyHEKA has its own. No public file was found (2026-12-18). The tool recognizes
   such a file from the version inside it and refuses it.
 - PatchMaster Next 1.1 to 1.4: not run.
 - A PatchMaster file cut short is refused, not converted.

@@ -35,7 +35,8 @@ Every byte of the original goes to one of two places and is put back from there:
 
 ![The original file as a bar. Its samples go to /acquisition as ordinary NWB series, every other byte to /general/original_file/residual, and both are put back where the tables segments and residual_runs say, which gives the same file.](byte-map.svg)
 
-The simulated recording in the repository. Samples are ordinary NWB; everything else is kept as it was, understood or not.
+The simulated recording in the repository. Blue: samples, as ordinary NWB. Gray: every other byte, kept as it was, understood or
+not; the gray ends are drawn wider than they are.
 
 ## What is read, and what is refused
 
@@ -45,8 +46,9 @@ The simulated recording in the repository. Samples are ordinary NWB; everything 
 | Refused | PatchMaster Next 1.6 and later, recognized from the version inside the file: its maker, HEKA, changed the layout and has published no description of the new one that we found. A PatchMaster file cut short, because what says how to read it is at its end. A PatchMaster `.dat` left without its separate files: [2 of the 26 recordings taken from Zenodo](demonstration-zenodo-patchmaster.md) were such files, and were refused. Any other kind of file |
 | Not tried | Files over about 2 GB; PatchMaster Next 1.1 to 1.4; real PatchMaster files with the other byte order (big-endian) or with traces whose samples are mixed together (interleaved) |
 
-An ABF file cut short converts and comes back as it was, and the tool says that it is cut short. Its whole sweeps become
-series; a part of a sweep at the end is kept as bytes. Nothing is repaired.
+An ABF file cut short converts and comes back as it was, and the tool says that it is cut short when samples or a part its header
+lists are missing. Its whole sweeps become
+NWB series (one trace of one sweep each); a part of a sweep at the end is kept as bytes. Nothing is repaired.
 
 ## How many files stand behind it, and how many you can get
 
@@ -56,7 +58,7 @@ Every file counted here came back identical. Two more from Zenodo were refused, 
 |---|---|---|
 | ABF 1 and ABF 2 | 83 | 2 |
 | PatchMaster, one `.dat` (PatchMaster Next 1.0.0 and 1.5.0 included) | 31: one simulated and in the repository, 30 to download ([6 from HEKA and others](demonstration-public-patchmaster.md), [24 from Zenodo](demonstration-zenodo-patchmaster.md)) | 12 listed with their SHA-256 (a fingerprint of the bytes), and 166 given only as a count, which may include the 12 |
-| PatchMaster, left as separate files by a crash | none | 1 |
+| PatchMaster, left as separate files by a crash | none | 1 (82.2 of its 89.8 MB are in no series: the crash left them undescribed) |
 
 The files that are not public were run with older versions and have not been run again: the 166 with 0.1.1, the crashed one with
 0.2.1, the two ABF with 0.5.1, the twelve with 0.6.0. Versions before 0.7.1 did not read the stored map of the non-sample bytes
@@ -72,7 +74,9 @@ when they rebuilt, so those runs do not test it. The twelve were also rebuilt by
 - **No person outside the project has rebuilt an original.** The readers so far were AI agents (Claude), the same family
   that helped write the tool.
 - **It is new.** The first commit was on 2026-12-17. Version 0.7.0's `export` wrote some commands up to 1.4 pA off and
-  called them exact, and the check we had then passed them ([what happened](validation.md#8-abf-files-made-from-nwb-export)).
+  called them exact, and the check we had then passed them ([what happened](validation.md#8-abf-files-made-from-nwb-export)). Every version before
+  0.7.1 put some sweeps of one public PatchMaster file 136 years late, and the last check of this review found it
+  ([which](status.md#when-each-sweep-began)).
 - **Most of the PatchMaster files are not public, and the public ones come from few places.** 22 of the 30 are from one
   laboratory, and two from another. The other six are demonstration files of HEKA's and of two open projects.
 - **Agreement with pyABF is not independent.** Our ABF field offsets and the rules for step commands were taken from
@@ -103,7 +107,7 @@ git clone --depth 1 https://github.com/swharden/pyABF ../pyABF
 node src/cli.ts verify fixtures/simulated-lp.dat ../pyABF/data/abfs/*.abf
 ```
 
-`npm test` ends with `105 passed`. `verify` ends with `84 of 84 identical after the round trip`; that count is for pyABF's
+`npm test` ends with `107 passed`. `verify` ends with `84 of 84 identical after the round trip`; that count is for pyABF's
 commit `3ad9cd6f`, and a later one may hold more files. For the checks in Python:
 
 ```

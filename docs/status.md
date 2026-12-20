@@ -55,7 +55,12 @@ An NWB series' start is its sweep's time, plus the start of its time axis.
 - **A sweep with no clock time.** 248 sweeps in three of HEKA's demonstration files hold a fraction of a second where the
   time should be. They are given the time of the PatchMaster series they are in, so the sweeps of such a series share one start. `verify`,
   `convert`, the series' `comments` and the file's notes say so.
-- **A trace's own time offset** (94 traces in three of the public files, half a sample each) is in the series' `comments` and
+- **Clock times that cannot be right are written as the file gives them, and said.** HEKA's public `FMN_DemoData.dat` joins
+  recordings whose clocks run from 1956 to 2024. Versions before 0.7.1 subtracted its stamps before HEKA's step that adds 2^32
+  seconds to some of them, and put 410 of its 852 NWB series 136 years late. No other public file is affected. A file
+  joined like this one should be converted again. `tools/clock_check.py` works every start out again in Python: 6,500 starts
+  in the 30 public files, none wrong.
+- **A trace's own time offset** (817 traces in 24 of the public files, at most half a sample) is in the series' `comments` and
   is not added.
 
 ### Amplifier settings
@@ -177,7 +182,7 @@ The page runs the same converter, in a Web Worker on the visitor's computer, and
 | Browser | Recordings | Result |
 |---|---|---|
 | Headless Chromium (`scripts/site-check.mjs`) | the simulated one; six public PatchMaster files and two public ABF 2 files, 0.1 to 12.7 MB | identical; no console error, no request elsewhere |
-| Firefox 162 and Safari 26.6, once by hand, the version was not recorded; it was 0.6.2 or later | the simulated one only | identical |
+| Firefox 162 and Safari 26.6, once by hand, with a version that was not recorded (0.6.2 or later) | the simulated one only | identical |
 
 ## Python wrapper
 

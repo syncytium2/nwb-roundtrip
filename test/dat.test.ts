@@ -177,3 +177,30 @@ describe("a PatchMaster sweep whose clock was never set", () => {
     expect(plan.remarks!.join(" ")).toMatch(/1 sweep\(s\) have no clock time in the file, nor has their series/);
   });
 });
+
+describe("PatchMaster stamps on both sides of the step where HEKA adds 2^32", () => {
+  // the first series keeps its time (2026); the second's is given as `stored`, wherever the file keeps it
+  const withSecond = async (stored: number) => {
+    const file = new Uint8Array(readFileSync(FIXTURE)), v = new DataView(file.buffer);
+    const { heka } = await planDat(file);
+    const stamp = new Uint8Array(8);
+    new DataView(stamp.buffer).setFloat64(0, heka.groups[0].series[1].sweeps[0].time, true);
+    v.setFloat64(Buffer.from(file.buffer).lastIndexOf(stamp), stored, true);
+    return datSeries(await planDat(file), file);
+  };
+
+  it("are put on one line before they are subtracted", async () => {
+    // FMN_DemoData.dat's 462207226.064758 is 2004-08-24T21:22:02, and is a smaller number than 2026's stamp
+    const plan = await withSecond(462207226.064758);
+    expect(plan.start!.slice(0, 19)).toBe("2004-08-24T21:22:02");
+    expect(plan.series[1].startingTime).toBeCloseTo(0, 3);
+    expect(plan.series[0].startingTime).toBeCloseTo((Date.UTC(2026, 0, 1, 12) - Date.parse(plan.start + "Z")) / 1000, 2);
+    expect(plan.remarks!.join(" ")).toMatch(/run from 2004-08-24 to 2026-01-01/);
+  });
+
+  it("give an impossible year as the file has it, and say so", async () => {
+    const plan = await withSecond(3242724251.614); // FMN_DemoData.dat's fifth group
+    expect(plan.start!.slice(0, 10)).toBe("1956-08-28");
+    expect(plan.remarks!.join(" ")).toMatch(/1 sweep\(s\) have a clock time before 1980/);
+  });
+});

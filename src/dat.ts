@@ -12,7 +12,7 @@ import { bufferSource } from "./bytes.ts";
 import { residualRanges, type Segment } from "./byteMap.ts";
 import type { Companion, Dtype, Plan, SeriesPlan } from "./plan.ts";
 import { readAmplifiers } from "./datAmp.ts";
-import { BYTES_PER_SAMPLE as BYTES, acquisitionClock, openHeka, type HekaFile, type HekaGroup, type HekaSeries, type HekaSweep, type HekaTrace } from "./heka.ts";
+import { BYTES_PER_SAMPLE as BYTES, acquisitionClock, clockSeconds, openHeka, type HekaFile, type HekaGroup, type HekaSeries, type HekaSweep, type HekaTrace } from "./heka.ts";
 
 /**
  * Whether a PatchMaster time stamp (seconds) is a time. Some sweeps hold a fraction of a second there, which would be
@@ -77,11 +77,11 @@ export async function planDat(bytes: Uint8Array, companions: readonly Companion[
   const heka = await openHeka(bufferSource(bytes), pul ? { pul: bufferSource(pul) } : {});
   const traces: DatTrace[] = [];
   let sweepNumber = 0;
-  let startStamp = Infinity;
+  let earliest: number | null = null;
   for (const group of heka.groups) for (const series of group.series) for (const sweep of series.sweeps) {
     const stampFrom = isTime(sweep.time) ? "sweep" : isTime(series.time) ? "series" : "not set";
     const stamp = stampFrom === "series" ? series.time : sweep.time;
-    if (stampFrom !== "not set") startStamp = Math.min(startStamp, stamp);
+    if (stampFrom !== "not set" && (earliest === null || clockSeconds(stamp) < clockSeconds(earliest))) earliest = stamp;
     for (const trace of sweep.traces) {
       const name = `g${group.index}_s${series.index}_sw${sweep.index}_t${trace.index}`;
       const interleaved = trace.interleaveSize > 0;
@@ -96,8 +96,7 @@ export async function planDat(bytes: Uint8Array, companions: readonly Companion[
     }
     sweepNumber++;
   }
-  const known = Number.isFinite(startStamp);
-  return { heka, traces, start: known ? acquisitionClock(startStamp) : null, startStamp: known ? startStamp : 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
+  return { heka, traces, start: earliest === null ? null : acquisitionClock(earliest), startStamp: earliest ?? 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
 }
 
 const DTYPE: Record<string, Dtype> = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
@@ -147,6 +146,22 @@ export function undescribed(plan: DatPlan, size: number): { before: number; betw
   return { before, between, after, afterStart };
 }
 
+/**
+ * What to say of clock times that cannot all be right, or null. The times are written as the file's clock gives them, and
+ * none is corrected: only the person who recorded can say what they should be. 1980 is before any PatchMaster.
+ */
+function oddClock(plan: DatPlan): string[] {
+  const timed = plan.traces.filter((t) => t.stampFrom !== "not set");
+  if (!timed.length) return [];
+  const clocks = timed.map((t) => acquisitionClock(t.stamp)), last = clocks.reduce((a, b) => (b > a ? b : a));
+  const early = new Set(timed.filter((_, i) => clocks[i] < "1980").map((t) => t.sweepNumber)).size;
+  const days = (Date.parse(last + "Z") - Date.parse(plan.start + "Z")) / 86400000;
+  return [
+    ...(early ? [`${early} sweep(s) have a clock time before 1980 (the earliest is ${plan.start!.slice(0, 10)}), which cannot be right. It is written as the file gives it.`] : []),
+    ...(days > 366 ? [`The sweeps' clock times run from ${plan.start!.slice(0, 10)} to ${last.slice(0, 10)}: recordings of different days in one file, or a clock that was wrong. The NWB file's session starts at the earliest.`] : []),
+  ];
+}
+
 /** The recording as the NWB writer takes it. */
 export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
   const { heka } = plan;
@@ -163,6 +178,7 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
   const remarks = [
     ...(bySeries ? [`${bySeries} sweep(s) have no clock time of their own in the file. Each is given the time of the series it is in, so the sweeps of such a series share one start.`] : []),
     ...(untimed ? [`${untimed} sweep(s) have no clock time in the file, nor has their series: their start times mean nothing.`] : []),
+    ...oddClock(plan),
   ];
   const zeroed = plan.traces.filter((t) => t.trace.zeroData !== 0).length;
   const zeroNote = zeroed ? `PatchMaster stored a zero offset for ${zeroed} of the ${plan.traces.length} traces. It is given in the series' comments (zeroData_not_applied, in the trace's unit) and is not subtracted from the samples. PatchMaster subtracts it on its screen and in its exports when "Subtract Zero Offset" is on, so its numbers can differ from these by that amount.` : "";
@@ -201,7 +217,7 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
         },
         ...(kind.type === "TimeSeries" ? {} : { stimulusDescription: series.label, sweepNumber: t.sweepNumber, electrode: `electrode_${trace.amplIndex}` }),
         dtype: DTYPE[trace.dataFormat], conversion: trace.dataScaler, offset: 0,
-        startingTime: (t.stampFrom === "not set" ? 0 : t.stamp - plan.startStamp) + trace.xStart, rate: 1 / trace.xInterval, segment: t.segment,
+        startingTime: (t.stampFrom === "not set" ? 0 : clockSeconds(t.stamp) - clockSeconds(plan.startStamp)) + trace.xStart, rate: 1 / trace.xInterval, segment: t.segment,
         settings: amps.settings(kind.type, t),
         extra: (g) => amps.write(g as Parameters<typeof amps.write>[0], kind.type, t),
       };

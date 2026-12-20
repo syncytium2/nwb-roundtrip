@@ -120,7 +120,8 @@ function typed(g: { create_attribute: Group["create_attribute"] }, type: string,
 const text = (g: Group, name: string, value: string) => g.create_dataset({ name, data: value });
 const f64 = (x: number) => new Float64Array([x]);
 
-function asTyped(bytes: Uint8Array, dtype: Dtype) {
+/** Bytes as the numbers they store. */
+export function asTyped(bytes: Uint8Array, dtype: Dtype) {
   const b = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   return dtype === "<h" ? new Int16Array(b) : dtype === "<i" ? new Int32Array(b) : dtype === "<f" ? new Float32Array(b) : new Float64Array(b);
 }

@@ -21,9 +21,9 @@ PatchMaster samples have been compared with the limits PatchMaster stored, and n
 ## Why
 
 Validators check the form of an NWB file, not whether the recording survived the conversion. We opened one file from each of
-eleven datasets ("dandisets") on [DANDI](https://dandiarchive.org), the public archive for NWB, on 2026-12-19. All eleven pass
-`pynwb-validate`. Three state a unit their numbers cannot be in. In six no sweep's start time can be used
-as given: they are missing, all the same, or closer together than the sweeps are long. In two more, some sweeps overlap
+eleven datasets ("dandisets", [chosen by file size](docs/export-dandi-files.md)) on [DANDI](https://dandiarchive.org), the public archive for NWB, on 2026-12-19. All eleven pass
+`pynwb-validate`. Three state a unit their numbers cannot be in. In six the sweeps' start times cannot be
+used as given: they are missing, all the same, or closer together than the sweeps are long. In two more, some sweeps overlap
 ([which](#nwb-to-abf-for-programs-that-read-abf)).
 We do not have the originals, so we cannot say whether a conversion lost these or the rig never recorded them. Without the
 original, nobody can. One file each is an illustration, not a rate.
@@ -58,7 +58,8 @@ Every byte of the original goes to one of two places and is put back from there:
 
 ![The original file as a bar. Its samples go to /acquisition as ordinary NWB series, every other byte to /general/original_file/residual, and both are put back where the tables segments and residual_runs say, which gives the same file.](docs/byte-map.svg)
 
-The simulated recording in the repository. Samples are ordinary NWB; everything else is kept as it was, understood or not.
+The simulated recording in the repository. Blue: samples, as ordinary NWB. Gray: every other byte, kept as it was, understood or
+not; the gray ends are drawn wider than they are.
 
 The two places in the NWB file:
 
@@ -66,7 +67,8 @@ The two places in the NWB file:
    held them (the same 16-bit integers, or 32-bit, or floats), with the scale to SI units, the unit, the sampling
    rate and the start time beside them. This is ordinary NWB that `pynwb` and other readers open.
 2. **`/general/original_file/residual`**, for everything else: headers, PatchMaster's trees (its tables of what was recorded,
-   the stimulus, the amplifier and the rest), an ABF file's header and sections (protocol, epochs, telegraphs, tags),
+   the stimulus, the amplifier and the rest), an ABF file's header and sections (its protocol, the steps of its command, what the amplifier
+   reported, its tags),
    padding, and any samples no header describes. Kept verbatim.
 
 An ABF file holds its channels taking turns in one block (sample 1 of channel 1, sample 1 of channel 2, sample 2 of
@@ -110,11 +112,11 @@ PatchMaster itself stored for each trace.
 
 | | Bytes come back | Samples in SI units, against another reader | Amplifier settings | Command waveform | Run in the page |
 |---|---|---|---|---|---|
-| ABF 1 and ABF 2 | 83 public files, 2 not public | pyABF and Neo, 83 files | the low-pass filter, as a field; the gain, in the scale and the comments; both where the amplifier reported them to Clampex | step protocols only | 2 public files |
+| ABF 1 and ABF 2 | 83 public files, 2 not public | pyABF and Neo, 83 files | the low-pass filter, as a field; the gain, in the scale and the comments; both where the amplifier reported them to Clampex, Axon's recording program | step protocols only | 2 public files |
 | PatchMaster, one `.dat` | 30 public; 1 simulated; not public: 12 listed by hash, and 166 that may include them | the limits PatchMaster stored, 30 files; no other reader | decoded; the bridge is an assumption | not done | 6 public files, 1 simulated |
 | PatchMaster Next | 1.0.0 and 1.5.0, counted above; 1.1 to 1.4 not run | as above | decoded | not done | both files |
 | PatchMaster Next 1.6 and later | recognized from the version inside the file, and refused | | | | |
-| PatchMaster, separate files left by a crash | 1 file, not public | not compared | decoded | not done | not run |
+| PatchMaster, separate files left by a crash | 1 file, not public; 82.2 of its 89.8 MB in no series | not compared | decoded | not done | not run |
 | Cut short | ABF: comes back as it was, whole sweeps as series. PatchMaster: refused | | | | |
 
 Not tried: files over about 2 GB, and real PatchMaster files with the other byte order (big-endian) or with traces whose
@@ -181,7 +183,7 @@ choose it.
 Answer for every file on the command line, or per file in a fixes file: `scan FILE... -o FIXES.json` writes it with the
 options, you fill in each `"fix"`, and `convert FILE... --fixes FIXES.json` uses it. Leaving a file out is a choice you make
 (`"skip"`), never something the batch does on its own. What the program wants you to know of a file and cannot change (a ramp
-with no command waveform, say) is printed as "as it is" and needs no answer.
+with no command waveform, say) is printed after "to know" and needs no answer.
 
 A file that holds no date at all (some old ABF files) is refused
 until `--start YYYY-MM-DDTHH:MM:SS` gives one; `--start` is never used for a file that has its own.
@@ -256,7 +258,7 @@ Run on 2026-12-19, version 0.7.1, on one file from each of eleven DANDI dandiset
 commands](docs/export-dandi-files.md)). Ten were exported; 002134 holds no patch-clamp series and was refused. The ABF files
 were read back by `tools/export_check.py`:
 
-- pyABF 2.3.8 and Neo 0.14.6 both give every sample as the NWB file has it, apart from the rounding given in the table, with the rate, the
+- pyABF 2.3.8 and Neo 0.14.6 both give every sample as the NWB file has it, apart from the rounding given below under "Largest change to a sample", with the rate, the
   units and the number of sweeps.
 - pyABF gives each command in the epoch table (221, in five of the files), to one part in 100,000. The table is laid out so
   that it does.
@@ -285,7 +287,7 @@ Where the starts are missing, or overlap within one ABF file (159 of the 520 swe
 
 A lab's own series types are exported too, when the file's stored schema says they are made from NWB's. This tool's own files
 export: five public PatchMaster recordings were converted, and four were exported and checked the same way (`HEKA_Example_File`,
-`FMN_DemoData`, `2026-05-19_001` and `Evoked_APs`). The fifth, `DemoData`, holds
+`FMN_DemoData` with `--samples integers`, `2026-05-19_001` and `Evoked_APs`). The fifth, `DemoData`, holds
 no series from an amplifier and is refused, with a reminder that `restore` gives its original back.
 
 Not tried: Clampfit, or any reader but those two. Not done: PatchMaster `.dat` files from NWB, and the export in the page.
@@ -324,9 +326,9 @@ installed (`series.liquid_junction_potential`). The extension is not yet in the 
 
 `src/heka.ts`, `src/hekaTree.ts` and `src/bytes.ts` are copied from
 [cerebro](https://cerebro.tonydefazio.com) (commit `1e0b2f23`), Tony DeFazio's analysis tools, where they are
-tested against Igor Pro's reading of that lab's recordings. Igor's clock is 6 h 28 min 16 s earlier than the one used here
+tested against Igor Pro's reading of PatchMaster recordings that are not public. Igor's clock is 6 h 28 min 16 s earlier than the one used here
 ([why](docs/status.md#when-each-sweep-began)). Same author and license. That repository is private, so the
-testing there is our word. `src/heka.ts` has additions made here.
+testing there is our word, and it is not counted above as a comparison with another program. `src/heka.ts` has additions made here.
 
 `src/hekaAmp.ts` is written for this tool from HEKA's file-format notes; cerebro does not read the amplifier state.
 

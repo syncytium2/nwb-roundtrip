@@ -309,7 +309,7 @@ if (command === "export") {
       if (!conv.startFromFile) console.log(`  the file does not say when it was recorded; start time ${conv.start} as given`);
       else if (start !== undefined) console.log(`  --start was not used: the file says it began ${conv.start}`);
       console.log(`  ${conv.series} series, ${conv.samples} samples; ${conv.residualBytes} bytes of headers and the rest kept verbatim`);
-      for (const a of scanned[i].acceptedAsIs) console.log(`  as it is: ${a}`);
+      for (const a of scanned[i].acceptedAsIs) console.log(`  to know: ${a}`);
       const given = [subject.id && "subject ID", subject.species && "species", subject.sex && "sex", subject.age && "age", cellIds && "cell ID"].filter(Boolean);
       console.log(given.length ? `  written as given: ${given.join(", ")}` : `  no subject or cell ID given: none is written (DANDI asks for both)`);
       console.log(`  original ${mb(bytes.byteLength)}, NWB ${mb(conv.nwbBytes)}`);
@@ -395,7 +395,7 @@ if (command === "export") {
       const same = after === before && others;
       if (!same) failed++;
       console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
-      for (const a of r.remarks) console.log(`      as it is: ${a}`);
+      for (const a of r.remarks) console.log(`      to know: ${a}`);
       row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} | ${FORMAT_NAMES[r.format] ?? r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` |`;
     } catch (e) {
       failed++;

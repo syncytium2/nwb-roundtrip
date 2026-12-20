@@ -10,9 +10,9 @@ import { gatherSegment, rangesOf, swapped, type Segment } from "./byteMap.ts";
 import { acceptedAsIs, resolve, scan, thisComputersZone, type FileFacts, type Flag } from "./batch.ts";
 import { canPair, layoutOf, possiblePairs, type Pair } from "./pairing.ts";
 import { partsAmong } from "./parts.ts";
-import type { Dtype, Plan } from "./plan.ts";
+import type { Plan } from "./plan.ts";
 import { h5wasm, readFile, removeFile, uuid, workPath } from "./platform.ts";
-import { nwbToOriginal, planOf, sha256, toNwb, VERSION } from "./nwb.ts";
+import { asTyped, nwbToOriginal, planOf, sha256, toNwb, VERSION } from "./nwb.ts";
 
 export interface Request {
   id: number;
@@ -63,11 +63,6 @@ export type Reply =
 const COLUMNS = 320;
 const BINS = 240;
 
-const view = (bytes: Uint8Array, dtype: Dtype) => {
-  const b = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  return dtype === "<h" ? new Int16Array(b) : dtype === "<i" ? new Int32Array(b) : dtype === "<f" ? new Float32Array(b) : new Float64Array(b);
-};
-
 /** NWB's unit as a person reads a patch-clamp trace. */
 function display(unit: string): { unit: string; factor: number } {
   if (unit === "volts") return { unit: "mV", factor: 1e3 };
@@ -96,7 +91,7 @@ function envelope(label: string, values: ArrayLike<number>, conversion: number, 
 function traceFromBytes(file: Uint8Array, s: Plan["series"][number]): Trace {
   const seg: Segment = s.segment;
   const native = swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian);
-  return envelope(s.name, view(native, s.dtype), s.conversion, s.offset, s.unit, s.rate);
+  return envelope(s.name, asTyped(native, s.dtype), s.conversion, s.offset, s.unit, s.rate);
 }
 
 function stripOf(size: number, segments: readonly Segment[]): number[] {

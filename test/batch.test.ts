@@ -88,6 +88,6 @@ describe("the scan before a batch", () => {
   it("what is accepted as it is, is said and needs no fix", () => {
     const [s] = scan([facts({ acceptedAsIs: ["DAC 0: no command waveform in the NWB file (epoch B is a ramp)"] })], { utcOffset: "-05:00" });
     expect(s.flags.length).toBe(1);
-    expect(report([s])).toMatch(/as it is: DAC 0: no command waveform/);
+    expect(report([s])).toMatch(/to know: DAC 0: no command waveform/);
   });
 });

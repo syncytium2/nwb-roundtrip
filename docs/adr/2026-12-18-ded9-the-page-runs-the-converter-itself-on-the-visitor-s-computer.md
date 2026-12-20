@@ -1,6 +1,6 @@
 # ADR 2026-12-18-ded9: The page runs the converter itself, on the visitor's computer, and shows a recording, its NWB file and the file converted back
 
-Status: Proposed, 2026-12-18
+Status: Accepted, 2026-12-19
 
 Asked for by Tony DeFazio, 2026-12-18: "the page should show the flow. a demo data set on the left (a panel showing
 some data from a file and features of what else in there), the nwb version, then the roundtrip version. Boring until

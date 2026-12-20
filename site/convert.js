@@ -1035,7 +1035,7 @@ function partsAmong(name, bytes, others) {
   return { companions, notTaken };
 }
 
-// ../murderboard-snapshot/node_modules/h5wasm/dist/esm/hdf5_util.js
+// node_modules/h5wasm/dist/esm/hdf5_util.js
 async function Module(moduleArg = {}) {
   var moduleRtn;
   var Module3 = moduleArg;
@@ -30785,7 +30785,7 @@ ${e}`);
 }
 var hdf5_util_default = Module;
 
-// ../murderboard-snapshot/node_modules/h5wasm/dist/esm/hdf5_hl.js
+// node_modules/h5wasm/dist/esm/hdf5_hl.js
 var Module2;
 var FS = null;
 var ready = hdf5_util_default({ noInitialRun: true }).then((result) => {

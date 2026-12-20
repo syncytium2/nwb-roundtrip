@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import h5wasm from "h5wasm/node";
 import { readAbf, type AbfLayout } from "../src/abf.ts";
 import { commandOf } from "../src/abfStimulus.ts";
 import { exportAbf, type ExportChoices, type ExportedAbf } from "../src/exportAbf.ts";
@@ -154,5 +155,38 @@ describe("NWB to ABF", () => {
       expect(readAbf(r.files[0].bytes).channels[0].unit).toBe("pA");
     } finally { rmSync(dir, { recursive: true, force: true }); }
     expect(() => exportAbf(file([]), from, {}, tool)).toThrow(/no patch-clamp/);
+  });
+});
+
+describe("which series are patch-clamp recordings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-types-"));
+  it("a type made from NWB's, by the schema in the file, is one; the tool's own and any lab's", async () => {
+    const path = join(dir, "own.nwb");
+    const file = new Uint8Array(readFileSync(join(import.meta.dirname, "..", "fixtures", "simulated-lp.dat")));
+    await toNwb(file, path, { name: "simulated-lp.dat", utcOffset: "+00:00" });
+    const retype = (type: string, schema?: object) => {
+      const f = new h5wasm.File(path, "a");
+      const g = f.get("acquisition/g1_s1_sw1_t1") as InstanceType<typeof h5wasm.Group>;
+      g.delete_attribute("neurodata_type"); g.create_attribute("neurodata_type", type);
+      if (schema) (f.get("specifications") as InstanceType<typeof h5wasm.Group>).create_group("ndx-lab").create_group("1.0").create_dataset({ name: "lab", data: JSON.stringify(schema) });
+      f.close();
+    };
+    retype("RoundtripVoltageClampSeries");
+    expect((await readIcephys(path)).series.map((s) => s.type)).toEqual(["VoltageClampSeries", "VoltageClampSeries"]);
+    // a type nobody defined is left out, and named
+    retype("LabSeries");
+    expect((await readIcephys(path)).leftOut).toEqual(["/acquisition: LabSeries, 1 of them: not a patch-clamp recording or stimulus"]);
+    retype("LabSeries", { groups: [{ neurodata_type_def: "LabSeries", neurodata_type_inc: "LabBase" }, { neurodata_type_def: "LabBase", neurodata_type_inc: "CurrentClampSeries" }] });
+    expect((await readIcephys(path)).series.map((s) => s.type)).toEqual(["CurrentClampSeries", "VoltageClampSeries"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("the voltage and the current of one electrode, recorded at once, are two channels of one ABF", () => {
+    const v = [0, 1].map((k) => one({ name: `v${k}`, data: rough(k), sweep: k }));
+    const i = [0, 1].map((k) => one({ name: `i${k}`, data: step(50), sweep: k, type: "PatchClampSeries", unit: "amperes", conversion: 1e-12 }));
+    const r = made([...v, ...i], { samples: "floats" });
+    expect(r.files.length).toBe(1);
+    const a = readAbf(r.files[0].bytes);
+    expect([a.sweeps.length, a.channels.map((c) => c.unit)]).toEqual([2, ["mV", "pA"]]);
   });
 });

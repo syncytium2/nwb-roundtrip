@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
+import { bufferSource } from "../src/bytes.ts";
+import { datSeries, planDat } from "../src/dat.ts";
+import { openHeka, readTrace } from "../src/heka.ts";
 import { datToNwb, nwbToOriginal, sha256 } from "../src/nwb.ts";
 
 // fixtures/simulated-lp.dat is a PatchMaster bundle made by cerebro's simulated-lp script: two series of noise with
@@ -72,5 +75,90 @@ describe("PatchMaster bundle to NWB and back", () => {
     f.close();
     const back = await nwbToOriginal(out);
     expect(sha256(back.bytes)).not.toBe(back.map.original.sha256);
+  });
+});
+
+/** Where a tree record begins in the file: the record's own bytes, found again. */
+const placeOf = (file: Uint8Array, record: Uint8Array) => Buffer.from(file.buffer, file.byteOffset, file.byteLength).indexOf(record);
+
+describe("PatchMaster samples in SI units, on recordings altered by hand", () => {
+  // the first trace of the fixture, its record rewritten: TrRecordingMode at 68, TrDataFormat 70, TrDataScaler 72,
+  // TrZeroData 88, TrYUnit 96, TrDataPoints 44 (HEKA's PulsedFile_v9.txt)
+  const altered = async (change: (v: DataView, at: number, file: Uint8Array) => void) => {
+    const file = new Uint8Array(readFileSync(FIXTURE));
+    const { heka } = await planDat(file);
+    const trace = heka.groups[0].series[0].sweeps[0].traces[0];
+    change(new DataView(file.buffer), placeOf(file, trace.record), file);
+    return file;
+  };
+  const samplesOf = async (file: Uint8Array, name: string, count: number) => {
+    const out = join(dir, `${name}.nwb`);
+    const r = await datToNwb(file, out, { name: `${name}.dat`, utcOffset: "+00:00" });
+    expect(r.rebuiltSha256).toBe(sha256(file));
+    const f = new h5wasm.File(out, "r");
+    try {
+      const g = f.get("acquisition/g1_s1_sw1_t1") as InstanceType<typeof h5wasm.Group>, d = g.get("data") as InstanceType<typeof h5wasm.Dataset>;
+      const raw = d.value as Float32Array, k = d.attrs.conversion.value as number, o = d.attrs.offset.value as number;
+      const all = Array.from(raw, (x) => Number(x) * k + o);
+      // cerebro's reader, which is tested against Igor Pro's there, gives the same numbers for every sample
+      const heka = await openHeka(bufferSource(file));
+      const theirs = await readTrace(heka, heka.groups[0].series[0].sweeps[0].traces[0]);
+      expect(all.length).toBe(theirs.length);
+      for (let i = 0; i < all.length; i++) if (Math.abs(all[i] - theirs[i]) > 2e-7 * Math.abs(theirs[i])) throw new Error(`sample ${i}: ${all[i]}, not ${theirs[i]}`);
+      return { type: g.attrs.neurodata_type.value, unit: d.attrs.unit.value, dtype: d.dtype, values: all.slice(0, count), comments: JSON.parse(g.attrs.comments.value as string) as Record<string, unknown> };
+    } finally { f.close(); }
+  };
+  const close = (got: number[], want: number[]) => { expect(got.length).toBe(want.length); got.forEach((x, i) => expect(Math.abs(x - want[i])).toBeLessThan(1e-6 * Math.abs(want[i]))); };
+
+  it("current clamp, 16-bit: the stored -31, -48, -16 at 31.25 uV a count are -0.96875, -1.5 and -0.5 mV", async () => {
+    const file = await altered((v, at, b) => { b[at + 68] = 4; v.setFloat64(at + 72, 3.125e-5, true); b.fill(0, at + 96, at + 104); b[at + 96] = 0x56; v.setFloat64(at + 88, 0.002, true); });
+    const s = await samplesOf(file, "cc", 3);
+    expect([String(s.type).replace("Roundtrip", ""), s.unit]).toEqual(["CurrentClampSeries", "volts"]);
+    close(s.values, [-0.96875e-3, -1.5e-3, -0.5e-3]);
+    // the zero offset is given, said not to be applied, and not applied
+    expect(s.comments.zeroData_not_applied).toBe(0.002);
+    expect((await (async () => datSeries(await planDat(file), file))()).notes!.join(" ")).toMatch(/zero offset for 1 of the 2 traces.*not subtracted/);
+  });
+
+  it("32-bit floats and 32-bit integers are scaled by the same rule", async () => {
+    const real = await altered((v, at) => { v.setUint8(at + 70, 2); v.setInt32(at + 44, 30000, true); v.setFloat64(at + 72, 1e-9, true); for (let i = 0; i < 30000; i++) v.setFloat32(256 + 4 * i, [1.5, -0.25, 40][i % 3], true); });
+    const a = await samplesOf(real, "real32", 3);
+    expect(a.dtype).toBe("<f");
+    close(a.values, [1.5e-9, -0.25e-9, 40e-9]);
+    const whole = await altered((v, at) => { v.setUint8(at + 70, 1); v.setInt32(at + 44, 30000, true); v.setFloat64(at + 72, 1e-15, true); for (let i = 0; i < 30000; i++) v.setInt32(256 + 4 * i, [70000, -123456, 1][i % 3], true); });
+    const b = await samplesOf(whole, "int32", 3);
+    expect(b.dtype).toBe("<i");
+    close(b.values, [7e-11, -1.23456e-10, 1e-15]);
+  });
+});
+
+describe("a PatchMaster sweep whose clock was never set", () => {
+  // the stamp of the second series' sweep (the last place it is stored: the series' own record comes before it)
+  const unset = async (both: boolean) => {
+    const file = new Uint8Array(readFileSync(FIXTURE)), v = new DataView(file.buffer);
+    const { heka } = await planDat(file);
+    const stamp = new Uint8Array(8), series = heka.groups[0].series[1];
+    new DataView(stamp.buffer).setFloat64(0, series.sweeps[0].time, true);
+    const b = Buffer.from(file.buffer), at = b.lastIndexOf(stamp);
+    v.setFloat64(at, 0.0488, true);
+    if (both) v.setFloat64(placeOf(file, series.record) + 136, 0, true);
+    return { file, time: series.time };
+  };
+
+  it("takes its series' time, and says so, instead of 1990", async () => {
+    const { file } = await unset(false);
+    const plan = datSeries(await planDat(file), file);
+    expect(plan.start).toBe("2026-01-01T12:00:00.000");
+    expect(plan.series[1].startingTime).toBeCloseTo(15, 3);
+    expect(plan.series[1].comments.startTimeFrom).toMatch(/the series' time/);
+    expect(plan.series[0].comments.startTimeFrom).toBeUndefined();
+    expect(plan.remarks!.join(" ")).toMatch(/^1 sweep\(s\) have no clock time of their own/);
+  });
+
+  it("is said to have none when its series has none either", async () => {
+    const { file } = await unset(true);
+    const plan = datSeries(await planDat(file), file);
+    expect(plan.start).toBe("2026-01-01T12:00:00.000");
+    expect(plan.remarks!.join(" ")).toMatch(/1 sweep\(s\) have no clock time in the file, nor has their series/);
   });
 });

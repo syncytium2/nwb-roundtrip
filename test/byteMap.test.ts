@@ -18,8 +18,10 @@ describe("the byte map", () => {
     const f = file(257);
     const segments = [seg({ path: "/a", offset: 3, count: 40 }), seg({ path: "/b", offset: 83, count: 20, bytesPerSample: 8 })];
     const residual = gather(f, residualRanges(f.length, segments));
-    const back = rebuild(f.length, residual, segments, (s) => gather(f, rangesOf(s)));
+    const back = rebuild(f.length, residual, segments, (s) => gather(f, rangesOf(s)), residualRanges(f.length, segments));
     expect(back).toEqual(f);
+    // stored runs that are wrong are a fault even though this program could work the right ones out
+    expect(() => rebuild(f.length, residual, segments, (s) => gather(f, rangesOf(s)), [[0, 0], [83, 0], [243, 14]])).toThrow(/residual_runs.*does not match/);
   });
 
   it("maps interleaved samples block by block", () => {
@@ -30,7 +32,7 @@ describe("the byte map", () => {
     expect(rangesOf(a)).toEqual([[0, 8], [16, 8], [32, 8], [48, 4]]);
     expect(residualRanges(f.length, [a, b])).toEqual([[52, 4]]);
     const residual = gather(f, residualRanges(f.length, [a, b]));
-    expect(rebuild(f.length, residual, [a, b], (s) => gather(f, rangesOf(s)))).toEqual(f);
+    expect(rebuild(f.length, residual, [a, b], (s) => gather(f, rangesOf(s)), residualRanges(f.length, [a, b]))).toEqual(f);
   });
 
   it("refuses segments that overlap or run past the end, instead of guessing", () => {

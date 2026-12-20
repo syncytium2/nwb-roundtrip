@@ -6,15 +6,19 @@
 // (NAME.pul, NAME.pgf, NAME.amp ...), written when the last finished series ended. The .dat went on growing after
 // that, so it may end with samples no tree describes. Those are kept as bytes and are not made into a series: nothing
 // in the files says where the lost series began, how it was scaled or when it was recorded
-// (docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md, point 4).
+// (docs/adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md, on recordings left as separate files).
 
 import { bufferSource } from "./bytes.ts";
 import { residualRanges, type Segment } from "./byteMap.ts";
 import type { Companion, Dtype, Plan, SeriesPlan } from "./plan.ts";
 import { readAmplifiers } from "./datAmp.ts";
-import { acquisitionClock, openHeka, type HekaFile, type HekaGroup, type HekaSeries, type HekaSweep, type HekaTrace } from "./heka.ts";
+import { BYTES_PER_SAMPLE as BYTES, acquisitionClock, openHeka, type HekaFile, type HekaGroup, type HekaSeries, type HekaSweep, type HekaTrace } from "./heka.ts";
 
-const BYTES = { int16: 2, int32: 4, real32: 4, real64: 8 } as const;
+/**
+ * Whether a PatchMaster time stamp (seconds) is a time. Some sweeps hold a fraction of a second there, which would be
+ * 1990-01-01: the clock was not written. HEKA's demonstration files have such sweeps, in series that do have a time.
+ */
+const isTime = (stamp: number) => Number.isFinite(stamp) && stamp >= 86400;
 
 export interface DatTrace {
   /** The NWB series' name: g<group>_s<series>_sw<sweep>_t<trace>, as PatchMaster numbers them. */
@@ -25,14 +29,17 @@ export interface DatTrace {
   trace: HekaTrace;
   /** Counted from 0 over every sweep of the file, in file order: the NWB sweep_number. */
   sweepNumber: number;
+  /** The sweep's time stamp, or its series' where the sweep's own was not set. */
+  stamp: number;
+  stampFrom: "sweep" | "series" | "not set";
   segment: Segment;
 }
 
 export interface DatPlan {
   heka: HekaFile;
   traces: DatTrace[];
-  /** The earliest sweep's time on the acquisition computer's clock, "YYYY-MM-DDTHH:MM:SS.sss" (the file has no zone). */
-  start: string;
+  /** The earliest sweep's time on the acquisition computer's clock, "YYYY-MM-DDTHH:MM:SS.sss" (the file has no zone); null when no sweep or series has a time. */
+  start: string | null;
   /** PatchMaster's stamp for that moment, seconds. */
   startStamp: number;
   /** The trees are separate files: the recording was not finished. */
@@ -72,12 +79,14 @@ export async function planDat(bytes: Uint8Array, companions: readonly Companion[
   let sweepNumber = 0;
   let startStamp = Infinity;
   for (const group of heka.groups) for (const series of group.series) for (const sweep of series.sweeps) {
-    if (Number.isFinite(sweep.time)) startStamp = Math.min(startStamp, sweep.time);
+    const stampFrom = isTime(sweep.time) ? "sweep" : isTime(series.time) ? "series" : "not set";
+    const stamp = stampFrom === "series" ? series.time : sweep.time;
+    if (stampFrom !== "not set") startStamp = Math.min(startStamp, stamp);
     for (const trace of sweep.traces) {
       const name = `g${group.index}_s${series.index}_sw${sweep.index}_t${trace.index}`;
       const interleaved = trace.interleaveSize > 0;
       traces.push({
-        name, group, series, sweep, trace, sweepNumber,
+        name, group, series, sweep, trace, sweepNumber, stamp, stampFrom,
         segment: {
           path: `/acquisition/${name}/data`, offset: trace.dataOffset, bytesPerSample: BYTES[trace.dataFormat], count: trace.dataPoints,
           littleEndian: heka.littleEndian,
@@ -87,8 +96,8 @@ export async function planDat(bytes: Uint8Array, companions: readonly Companion[
     }
     sweepNumber++;
   }
-  if (!Number.isFinite(startStamp)) throw new Error("No sweep in the file has a time stamp");
-  return { heka, traces, start: acquisitionClock(startStamp), startStamp, unbundled, ampFile: unbundled ? beside(".amp") : null };
+  const known = Number.isFinite(startStamp);
+  return { heka, traces, start: known ? acquisitionClock(startStamp) : null, startStamp: known ? startStamp : 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
 }
 
 const DTYPE: Record<string, Dtype> = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
@@ -135,12 +144,21 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
       ? `${u.after} bytes at the end of the .dat (from byte ${u.afterStart}) are in no trace the .pul describes: PatchMaster wrote them after it last saved its trees. They are kept as bytes in /general/original_file/residual and are not presented as a series, because no file of the recording says how they are laid out, scaled or timed.`
       : "Every byte of the .dat after its first described sample is in a trace the .pul describes."
     : "";
+  // what a reader must know of the times and the zero offset, said when it applies
+  const sweepsFrom = (from: DatTrace["stampFrom"]) => new Set(plan.traces.filter((t) => t.stampFrom === from).map((t) => t.sweepNumber)).size;
+  const bySeries = sweepsFrom("series"), untimed = sweepsFrom("not set");
+  const remarks = [
+    ...(bySeries ? [`${bySeries} sweep(s) have no clock time of their own in the file. Each is given the time of the series it is in, so the sweeps of such a series share one start.`] : []),
+    ...(untimed ? [`${untimed} sweep(s) have no clock time in the file, nor has their series: their start times mean nothing.`] : []),
+  ];
+  const zeroed = plan.traces.filter((t) => t.trace.zeroData !== 0).length;
+  const zeroNote = zeroed ? `PatchMaster stored a zero offset for ${zeroed} of the ${plan.traces.length} traces. It is given in the series' comments (zeroData_not_applied, in the trace's unit) and is not subtracted from the samples. PatchMaster subtracts it on its screen and in its exports when "Subtract Zero Offset" is on, so its numbers can differ from these by that amount.` : "";
   const amplifiers = [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b);
   return {
     format: plan.unbundled ? "patchmaster-unbundled" : "patchmaster-bundle",
     summary: plan.unbundled
-      ? `PatchMaster ${heka.version} recording that PatchMaster did not finish (its trees are separate files), ${heka.groups.length} group(s), ${plan.traces.length} trace(s) described by its .pul. ${lost}`
-      : `PatchMaster ${heka.version} recording, ${heka.groups.length} group(s), ${plan.traces.length} trace(s).`,
+      ? `PatchMaster ${heka.version} recording that PatchMaster did not finish (its trees are separate files), ${heka.groups.length} group(s), ${plan.traces.length} trace(s) described by its .pul. ${lost}${remarks.length ? " " + remarks.join(" ") : ""}`
+      : `PatchMaster ${heka.version} recording, ${heka.groups.length} group(s), ${plan.traces.length} trace(s).${remarks.length ? " " + remarks.join(" ") : ""}`,
     start: plan.start,
     deviceDescription: plan.unbundled
       ? `${amps.deviceDescription} In this recording PatchMaster's trees are separate files: their bytes are in the CompanionFile groups of /general/original_file, verbatim, and not in its residual.${plan.ampFile ? "" : " No amplifier tree (.amp) was among the files: an amplifier state is taken only from a series record."}`
@@ -155,19 +173,20 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
         // what the trace record says about itself, as stored: not applied to the samples
         comments: {
           recordingMode: trace.recordingMode, amplIndex: trace.amplIndex, adcChannel: trace.adcChannel, dataFormat: trace.dataFormat,
-          dataScaler: trace.dataScaler, zeroData: trace.zeroData, xStart_s: trace.xStart, timeOffset_s_not_applied: trace.timeOffset, bandwidth_Hz: trace.bandwidth,
+          dataScaler: trace.dataScaler, zeroData_not_applied: trace.zeroData, xStart_s: trace.xStart, timeOffset_s_not_applied: trace.timeOffset, bandwidth_Hz: trace.bandwidth,
           cSlow_F: trace.cSlow, rsValue_ohm: trace.rsValue, holding: trace.holding,
-          sweepTime_stamp: sweep.time, sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
+          sweepTime_stamp: sweep.time, ...(t.stampFrom === "sweep" ? {} : { startTimeFrom: t.stampFrom === "series" ? "the series' time: the sweep's own was not set" : "nothing: neither the sweep nor its series has a time" }), sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
           amplifier: amps.comments(kind.type, t),
         },
         ...(kind.type === "TimeSeries" ? {} : { stimulusDescription: series.label, sweepNumber: t.sweepNumber, electrode: `electrode_${trace.amplIndex}` }),
         dtype: DTYPE[trace.dataFormat], conversion: trace.dataScaler, offset: 0,
-        startingTime: sweep.time - plan.startStamp + trace.xStart, rate: 1 / trace.xInterval, segment: t.segment,
+        startingTime: (t.stampFrom === "not set" ? 0 : t.stamp - plan.startStamp) + trace.xStart, rate: 1 / trace.xInterval, segment: t.segment,
         settings: amps.settings(kind.type, t),
         extra: (g) => amps.write(g as Parameters<typeof amps.write>[0], kind.type, t),
       };
     }),
-    ...(u ? { notes: [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] } : {}),
+    remarks,
+    notes: [...remarks, ...(zeroNote ? [zeroNote] : []), ...(u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : [])],
     residualNote: plan.unbundled
       ? "the .dat's header and every byte of it that is in no trace the .pul describes"
       : "the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them",

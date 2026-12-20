@@ -118,6 +118,8 @@ export interface AbfLayout {
   sweeps: AbfSweep[];
   /** Where the sweeps came from. */
   sweepSource: "synch array" | "sweep length" | "one sweep";
+  /** Samples per channel in a whole sweep as the header states it for recordings with sweeps of one length; null otherwise. */
+  statedSweep: number | null;
   dataStart: number;
   /** Samples in the data section, all channels together, as the header counts them. */
   dataSamples: number;
@@ -158,10 +160,13 @@ interface Raw {
   synchCount: number;
 }
 
-function sweepsOf(b: Uint8Array, v: DataView, L: Pick<AbfLayout, "dataStart" | "dataSamples" | "bytesPerSample">, nch: number, raw: Raw, flags: string[]): Pick<AbfLayout, "sweeps" | "sweepSource"> {
+function sweepsOf(b: Uint8Array, v: DataView, L: Pick<AbfLayout, "dataStart" | "dataSamples" | "bytesPerSample">, nch: number, raw: Raw, flags: string[]): Pick<AbfLayout, "sweeps" | "sweepSource" | "statedSweep"> {
   const { dataStart, dataSamples, bytesPerSample } = L;
   const available = Math.min(dataSamples, Math.max(0, Math.floor((b.byteLength - dataStart) / bytesPerSample)));
-  if (available < dataSamples) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
+  const cutShort = available < dataSamples;
+  const fixed = (raw.mode === 5 || raw.mode === 2 || raw.mode === 4) && raw.perEpisode > 0 && raw.perEpisode % nch === 0;
+  const statedSweep = fixed ? raw.perEpisode / nch : null;
+  if (cutShort) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
   // a synch entry's start is in synch time units, or in multiplexed samples when the unit is 0
   const tick = (raw.synchUnitUs > 0 ? raw.synchUnitUs : raw.sampleIntervalUs) / 1e6;
   if (raw.synchCount > 0 && raw.synchStart + raw.synchCount * 8 <= b.byteLength) {
@@ -179,21 +184,23 @@ function sweepsOf(b: Uint8Array, v: DataView, L: Pick<AbfLayout, "dataStart" | "
       at += length;
     }
     if (at < available) flags.push(`${available - at} samples after the last sweep of the synch array are not made into series; they are kept verbatim.`);
-    return { sweeps, sweepSource: "synch array" };
+    return { sweeps, sweepSource: "synch array", statedSweep };
   }
-  const fixed = raw.mode === 5 || raw.mode === 2 || raw.mode === 4;
-  if (fixed && raw.perEpisode > 0 && raw.perEpisode % nch === 0 && available >= raw.perEpisode && available % raw.perEpisode === 0) {
-    const n = available / raw.perEpisode;
+  const lostSynch = raw.synchCount > 0;
+  // a file cut short ends inside a sweep: the whole sweeps before it are still sweeps
+  if (fixed && available >= raw.perEpisode && (available % raw.perEpisode === 0 || (cutShort && dataSamples % raw.perEpisode === 0))) {
+    const n = Math.floor(available / raw.perEpisode), over = available - n * raw.perEpisode;
+    if (over > 0) flags.push(`The last ${over} samples are part of a sweep the file does not hold whole; they are kept verbatim and are in no series.`);
     if (n !== raw.episodes) flags.push(`The header says ${raw.episodes} sweeps; the data hold ${n} of the stated length.`);
-    if (n > 1) flags.push("The file has no synch array, so it does not say when each sweep after the first began. Their start times here place the sweeps end to end, which is not when they were recorded.");
+    if (n > 1) flags.push(`${lostSynch ? "The file's synch array is cut off" : "The file has no synch array"}, so it does not say when each sweep after the first began. Their start times here place the sweeps end to end, which is not when they were recorded.`);
     const sweeps = Array.from({ length: n }, (_, i) => ({
       index: i + 1, offset: dataStart + i * raw.perEpisode * bytesPerSample, samples: raw.perEpisode / nch,
       start: i === 0 ? 0 : null,
     }));
-    return { sweeps, sweepSource: "sweep length" };
+    return { sweeps, sweepSource: "sweep length", statedSweep };
   }
   if (available % nch !== 0) flags.push(`The data hold ${available} samples, not a whole number of ${nch} channels; the remainder stays with the bytes kept verbatim.`);
-  return { sweeps: [{ index: 1, offset: dataStart, samples: Math.floor(available / nch), start: 0 }], sweepSource: "one sweep" };
+  return { sweeps: [{ index: 1, offset: dataStart, samples: Math.floor(available / nch), start: 0 }], sweepSource: "one sweep", statedSweep };
 }
 
 function scale(range: number, resolution: number, c: Pick<AbfChannel, "instrumentScaleFactor" | "signalGain" | "programmableGain" | "instrumentOffset" | "signalOffset" | "telegraph">, float: boolean) {
@@ -370,6 +377,10 @@ function readV2(b: Uint8Array, v: DataView): AbfLayout {
       tags.push({ time: v.getInt32(a, true) * tagTick, comment: text(b, a + 4, 56), type: v.getInt16(a + 60, true) });
     }
   }
+  // a section the header lists past the end of the file: something is cut off, though perhaps no sample
+  const listed = [76, 92, 108, 124, 140, 156, 172, 188, 204, 220, 236, 252, 268, 284, 300, 316, 332, 348].map(section);
+  const end = Math.max(...listed.filter((s) => s.start > 0 && s.count > 0).map((s) => s.start + s.size * s.count));
+  if (end > b.byteLength && data.start + data.size * data.count <= b.byteLength) flags.push(`The header lists parts up to byte ${end} and the file has ${b.byteLength}: the file is cut short after its samples.`);
   const ver = [7, 6, 5, 4].map((o) => b[o]).join(".");
   const creator = `${name(v.getUint32(60, true))} ${[59, 58, 57, 56].map((o) => b[o]).join(".")}`.trim();
   return {

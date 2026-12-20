@@ -62,10 +62,12 @@ export interface NwbField {
  *                                      into the file as one (BRIDGE_ASSUMPTION below). It has two parts. (1) In current
  *                                      clamp the amplifier's Rs compensation is the bridge: "Rs Comp becomes a 'bridge'
  *                                      adjustment" (HEKA EPC 10 USB manual, March 2023, on current clamp). (2) sRsValue
- *                                      is the resistance compensated, in ohms. HEKA's notes name the field and do not
- *                                      define it; in the voltage-clamp recordings looked at with the compensation on it
+ *                                      is the resistance compensated, in ohms. HEKA's format notes name the field and do
+ *                                      not define it; its PatchMaster manual (June 2023) defines the trace's value of
+ *                                      the same name, "Compensated Series resistance value". In the voltage-clamp
+ *                                      recordings looked at with the compensation on it
  *                                      is sRsFraction / sGSeries to within 0.4 percent, so it is not multiplied by the
- *                                      fraction again. Confirmed on one rig (the ADR's amendments): 890 current-clamp
+ *                                      fraction again. Consistent on one rig (the ADR's amendments): 890 current-clamp
  *                                      series of March 2020 store 95 percent of the series resistance, the setting
  *                                      Tony DeFazio says he used.
  *                                      docs/adr/2026-12-18-49a8-in-current-clamp-patchmaster-s-srsvalue-is-written-as-nwb-s.md
@@ -77,7 +79,7 @@ export interface NwbField {
  *                              sVmonFactor ...) is in the comments, as stored.
  */
 export const BRIDGE_ASSUMPTION =
-  "ASSUMED, not stated by HEKA: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: \"Rs Comp becomes a 'bridge' adjustment\"), and that sRsValue is the resistance compensated, in ohms (HEKA's notes name the field and do not define it; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Confirmed on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) the value written is 95 percent of the stored series resistance, and he confirms the bridge was set to 95 percent (2026-12-18, from memory, not from a written note). Not checked on another amplifier or PatchMaster version.";
+  "ASSUMED: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: \"Rs Comp becomes a 'bridge' adjustment\"), and that sRsValue is the resistance compensated, in ohms (HEKA's format notes name the field and do not define it; its PatchMaster manual of June 2023 defines the trace's value of the same name as \"Compensated Series resistance value\"; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Consistent on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) the value written is 95 percent of the stored series resistance, and the experimenter remembers 95 percent as the bridge setting (2026-12-18; there is no written note). Not checked on another amplifier or PatchMaster version.";
 
 export function standardFields(type: string, found: FoundState | null, trace: TraceAmplifier): NwbField[] {
   if (!found) return [];

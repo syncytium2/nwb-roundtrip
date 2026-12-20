@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { residualRanges } from "./byteMap.ts";
-import { acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
+import { OFFSET, START, acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
 import { canPair, layoutOf, type Pair } from "./pairing.ts";
 import { companionsBeside } from "./companions.ts";
 import { exportAbf, type ExportChoices } from "./exportAbf.ts";
@@ -85,7 +85,7 @@ for (let u = flag("--stored-unit"); u !== undefined; u = flag("--stored-unit")) 
 const [command, ...files] = args;
 const notKnown = args.find((x) => /^--?[a-zA-Z]/.test(x));
 if (notKnown !== undefined) fail(`there is no option ${notKnown}, or it was given twice; a file of that name is given as ./${notKnown}`);
-if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
+if (utcOffset !== undefined && !OFFSET.test(utcOffset)) {
   console.error(`--utc-offset wants the form -05:00, not "${utcOffset}"`);
   process.exit(2);
 }
@@ -106,7 +106,7 @@ if (responseChannel !== undefined) {
 } else if (stimulusCommand !== undefined || stimulusChannel !== undefined) fail("a stimulus wants its response: --response-channel NAME");
 if (unpaired && pairsForAll !== undefined) fail("--unpaired and a pairing cannot both be given");
 if (timeZone !== undefined && !isTimeZone(timeZone)) fail(`--time-zone wants a name such as America/New_York, not "${timeZone}"`);
-if (start !== undefined && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/.test(start)) {
+if (start !== undefined && !START.test(start)) {
   console.error(`--start wants the form 2021-06-29T14:03:00, not "${start}"`);
   process.exit(2);
 }
@@ -130,7 +130,12 @@ if (command === "export") {
   // as with convert: every file is looked at before anything is written, and an open question in any stops them all
   const look = async (file: string) => {
     const nwb = await readIcephys(file);
-    return { holdsOriginal: nwb.holdsOriginal, ...exportAbf(nwb, { name: basename(file), sha256: sha256(new Uint8Array(readFileSync(file))) }, choices, { name: TOOL, version: VERSION }) };
+    try {
+      return { holdsOriginal: nwb.holdsOriginal, ...exportAbf(nwb, { name: basename(file), sha256: sha256(new Uint8Array(readFileSync(file))) }, choices, { name: TOOL, version: VERSION }) };
+    } catch (e) {
+      if (nwb.holdsOriginal) (e as Error).message += `\n  this NWB file holds its original recording: "${TOOL} restore ${file}" gives that back, byte for byte`;
+      throw e;
+    }
   };
   let open = 0, failed = 0;
   for (const file of files) {
@@ -387,6 +392,7 @@ if (command === "export") {
       const same = after === before && others;
       if (!same) failed++;
       console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
+      for (const a of r.remarks) console.log(`      as it is: ${a}`);
       row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` |`;
     } catch (e) {
       failed++;

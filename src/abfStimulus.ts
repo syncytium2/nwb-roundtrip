@@ -53,6 +53,7 @@ export function commandOf(abf: AbfLayout, d: AbfDac): Command | { why: string } 
   if (abf.mode !== 5) return { why: "the recording is not episodic stimulation" };
   const samples = abf.sweeps[0]?.samples ?? 0;
   if (samples === 0 || abf.sweeps.some((s) => s.samples !== samples)) return { why: "the sweeps are not all of one length" };
+  if (abf.statedSweep !== null && abf.statedSweep !== samples) return { why: `the sweep holds ${samples} samples of each channel and the protocol's has ${abf.statedSweep}` };
   if (abf.userList) return { why: "a user list varies the protocol from sweep to sweep, so the epoch table alone is not the command" };
   if (abf.alternating) return { why: "the protocol alternates its outputs between sweeps" };
   const other = d.epochs.find((e) => e.type !== 1);

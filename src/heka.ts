@@ -9,8 +9,11 @@
 // output.
 //
 // What is read: the bundle header, the pulsed tree (root > group > series >
-// sweep > trace) and each trace's samples on demand. The stimulus tree (.pgf)
-// is read by hekaStim.ts. Not yet read: the amplifier (.amp) and solution trees.
+// sweep > trace) and each trace's samples on demand. Here the amplifier tree (.amp)
+// is read by hekaAmp.ts; the stimulus (.pgf) and solution trees are kept as bytes
+// and not decoded. The converter takes samples as bytes (byteMap.ts); readTrace()
+// below is cerebro's, and test/dat.test.ts holds the two to the same numbers.
+// hekaRecover.ts and docs/parity.md, named below, are in cerebro, not here.
 //
 // Differences from the Igor readers, all deliberate:
 // - Samples are decoded by the trace's own TrDataFormat (int16, int32, real32,
@@ -26,7 +29,7 @@ import { parseTree, type TreeNode } from "./hekaTree.ts";
 
 export type DataFormat = "int16" | "int32" | "real32" | "real64";
 const DATA_FORMATS: readonly DataFormat[] = ["int16", "int32", "real32", "real64"];
-const BYTES_PER_SAMPLE: Record<DataFormat, number> = { int16: 2, int32: 4, real32: 4, real64: 8 };
+export const BYTES_PER_SAMPLE: Record<DataFormat, number> = { int16: 2, int32: 4, real32: 4, real64: 8 };
 
 export type RecordingMode =
   | "InOut" | "OnCell" | "OutOut" | "WholeCell" | "CClamp" | "VClamp" | "NoMode";

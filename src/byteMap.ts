@@ -145,10 +145,18 @@ export function swapped(bytes: Uint8Array, bytesPerSample: number, fileLittleEnd
 }
 export const HOST_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
-/** The original file from its residual and its segments' samples (each as bytes in file order). */
-export function rebuild(size: number, residual: Uint8Array, segments: readonly Segment[], samplesOf: (s: Segment) => Uint8Array): Uint8Array {
+/**
+ * The original file from its residual and its segments' samples (each as bytes in file order). `runs` is where the NWB
+ * file says the residual goes. It is followed, as anyone's own code would follow it, and must be exactly what the
+ * segments leave over: a file whose stored runs were wrong could be rebuilt by this program and by no one else.
+ */
+export function rebuild(size: number, residual: Uint8Array, segments: readonly Segment[], samplesOf: (s: Segment) => Uint8Array, runs: readonly [number, number][]): Uint8Array {
+  const left = residualRanges(size, segments);
+  if (left.length !== runs.length || left.some(([start, length], i) => runs[i][0] !== start || runs[i][1] !== length)) {
+    throw new Error("the table of where the other bytes go (residual_runs) does not match the samples' places: the file cannot be rebuilt from it");
+  }
   const out = new Uint8Array(size);
-  scatter(out, residualRanges(size, segments), residual);
+  scatter(out, runs, residual);
   for (const s of segments) scatterSegment(out, s, samplesOf(s));
   return out;
 }

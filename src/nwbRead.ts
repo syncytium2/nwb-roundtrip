@@ -11,7 +11,7 @@ export interface NwbSeries {
   path: string;
   name: string;
   role: "response" | "stimulus";
-  /** neurodata_type. */
+  /** The NWB core type it is, or is made from: a lab's own type made from VoltageClampSeries is one. */
   type: string;
   /** As stated: "volts" or "amperes". */
   unit: "volts" | "amperes";
@@ -57,8 +57,31 @@ function target(f: H5File, path: string): string | null {
   try { return f.get_link(path) || path; } catch { return path; }
 }
 
-const RESPONSES = ["VoltageClampSeries", "CurrentClampSeries", "IZeroClampSeries"];
-const STIMULI = ["VoltageClampStimulusSeries", "CurrentClampStimulusSeries"];
+// PatchClampSeries itself is a recording that does not say which clamp
+const RESPONSES = ["VoltageClampSeries", "CurrentClampSeries", "IZeroClampSeries", "PatchClampSeries"];
+const STIMULI = ["VoltageClampStimulusSeries", "CurrentClampStimulusSeries", "PatchClampSeries"];
+
+/** What each type is made from, as the schemas stored in the file (/specifications) define it. */
+function madeFrom(f: H5File): Map<string, string> {
+  const from = new Map<string, string>();
+  const read = (x: unknown): void => {
+    if (Array.isArray(x)) return x.forEach(read);
+    if (x === null || typeof x !== "object") return;
+    const o = x as Record<string, unknown>, def = o.neurodata_type_def ?? o.data_type_def, inc = o.neurodata_type_inc ?? o.data_type_inc;
+    if (typeof def === "string" && typeof inc === "string") from.set(def, inc);
+    read(o.groups); read(o.datasets);
+  };
+  const walk = (g: H5Group) => {
+    for (const k of g.keys()) {
+      const x = g.get(k);
+      if (x instanceof h5wasm.Group) walk(x as H5Group);
+      else if (x instanceof h5wasm.Dataset) try { read(JSON.parse(string(x.value))); } catch { /* not a schema in JSON: nothing is learned from it */ }
+    }
+  };
+  const specs = f.get("specifications");
+  if (specs instanceof h5wasm.Group) walk(specs as H5Group);
+  return from;
+}
 
 export async function readIcephys(path: string): Promise<NwbIcephys> {
   await h5wasm.ready;
@@ -67,14 +90,18 @@ export async function readIcephys(path: string): Promise<NwbIcephys> {
     const text = (p: string) => string((f.get(p) as H5Dataset | null)?.value);
     if (!f.get("session_start_time")) throw new Error("not an NWB 2 file: it has no session_start_time");
     const series: NwbSeries[] = [], leftOut: string[] = [];
-    const others = new Map<string, number>();
+    const others = new Map<string, number>(), from = madeFrom(f);
+    const coreOf = (type: string, types: readonly string[]) => {
+      for (let t: string | undefined = type, n = 0; t !== undefined && n < 20; t = from.get(t), n++) if (types.includes(t)) return t;
+      return null;
+    };
     for (const [where, role, types] of [["acquisition", "response", RESPONSES], ["stimulus/presentation", "stimulus", STIMULI]] as const) {
       const g = f.get(where) as H5Group | null;
       if (!g) continue;
       for (const name of g.keys()) {
         const p = `${where}/${name}`;
         const s = f.get(p) as H5Group | null;
-        const type = string(s?.attrs?.neurodata_type?.value) || "object with no type";
+        const stated = string(s?.attrs?.neurodata_type?.value) || "object with no type", type = coreOf(stated, types) ?? stated;
         if (!types.includes(type)) { others.set(`/${where}: ${type}`, (others.get(`/${where}: ${type}`) ?? 0) + 1); continue; }
         const no = (why: string) => leftOut.push(`/${p}: ${why}`);
         const d = f.get(`${p}/data`) as H5Dataset | null, t = f.get(`${p}/starting_time`) as H5Dataset | null;
@@ -97,7 +124,7 @@ export async function readIcephys(path: string): Promise<NwbIcephys> {
         });
       }
     }
-    for (const [what, n] of others) leftOut.push(`${what}, ${n} of them: not a patch-clamp series`);
+    for (const [what, n] of others) leftOut.push(`${what}, ${n} of them: not a patch-clamp recording or stimulus`);
     return { reference: text("timestamps_reference_time") || text("session_start_time"), identifier: text("identifier"), holdsOriginal: !!f.get("general/original_file"), series, leftOut };
   } finally {
     f.close();

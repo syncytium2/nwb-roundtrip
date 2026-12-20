@@ -113,7 +113,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
   const timed = responses.every((s) => s.start !== null) && (starts.size > 1 || responses.length === 1);
   const numbered = responses.every((s) => s.sweep !== null);
 
-  // series recorded at once on different electrodes are one sweep
+  // series recorded at once on different electrodes, or the current and the voltage of one, are one sweep
   const sweeps: Sweep[] = [];
   const bySweep = new Map<string, Sweep>();
   for (const r of responses) {
@@ -121,7 +121,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
     const at = numbered ? `n${r.sweep}` : timed ? `t${r.start}` : `p${r.path}`;
     const id = `${at}|${r.rate}|${length}|${timed ? r.start : ""}`;
     const have = bySweep.get(id);
-    if (have && r.electrode !== null && have.responses.every((x) => x.electrode !== null && x.electrode !== r.electrode)) { have.responses.push(r); continue; }
+    if (have && r.electrode !== null && have.responses.every((x) => x.electrode !== null && (x.electrode !== r.electrode || x.unit !== r.unit))) { have.responses.push(r); continue; }
     const s: Sweep = { key: "", start: timed ? r.start : null, sweep: r.sweep, length, rate: r.rate, protocol: r.protocol.replace(/[\s_-]*\d+$/, "") || r.protocol, responses: [r], stimuli: [] };
     sweeps.push(s);
     if (!have) bySweep.set(id, s);
@@ -130,8 +130,10 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
   // which stimulus goes with which response: sweep number and electrode, or start time and electrode; else names
   const linked = new Map<NwbSeries, NwbSeries>(), used = new Set<NwbSeries>();
   const same = (a: NwbSeries, b: NwbSeries) => a.rate === b.rate && a.data.length === b.data.length && (a.electrode === null || b.electrode === null || a.electrode === b.electrode);
-  const link = (test: (r: NwbSeries, s: NwbSeries) => boolean) => {
-    const open = responses.filter((r) => !linked.has(r)), free = stimuli.filter((s) => !used.has(s));
+  // a recording that says its clamp comes before one that does not: the second is often the command, recorded
+  const link = (test: (r: NwbSeries, s: NwbSeries) => boolean) => { const first = linkAmong(test, (r) => r.type !== "PatchClampSeries"); return first.length ? first : linkAmong(test, () => true); };
+  const linkAmong = (test: (r: NwbSeries, s: NwbSeries) => boolean, among: (r: NwbSeries) => boolean) => {
+    const open = responses.filter((r) => !linked.has(r) && among(r)), free = stimuli.filter((s) => !used.has(s));
     const pairs: [NwbSeries, NwbSeries][] = [];
     for (const r of open) { const m = free.filter((s) => same(r, s) && test(r, s)); if (m.length === 1 && open.filter((x) => same(x, m[0]) && test(x, m[0])).length === 1) pairs.push([r, m[0]]); }
     return pairs;
@@ -242,7 +244,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
     const name = `${stem}_${String(k + 1).padStart(digits, "0")}${protocol ? "_" + protocol.replace(/[^A-Za-z0-9.-]+/g, "_").slice(0, 40) : ""}.abf`;
     const out: OutAbf = {
       float, rate: run[0].rate, channels: channels.map((c) => c.channel), dacs,
-      experiment: run[0].responses.every((r) => r.type === "VoltageClampSeries") ? 0 : run[0].responses.every((r) => r.type !== "VoltageClampSeries") ? 1 : 2,
+      experiment: run[0].responses.every((r) => r.type === "VoltageClampSeries") ? 0 : run[0].responses.every((r) => r.type === "CurrentClampSeries" || r.type === "IZeroClampSeries") ? 1 : 2,
       date: Number(`${when.getUTCFullYear()}${p2(when.getUTCMonth() + 1)}${p2(when.getUTCDate())}`),
       ms: ((when.getUTCHours() * 60 + when.getUTCMinutes()) * 60 + when.getUTCSeconds()) * 1000 + when.getUTCMilliseconds(),
       creator: tool.name, creatorVersion: tool.version, protocol,

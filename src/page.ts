@@ -142,7 +142,8 @@ function readNwb(path: string, first: string | undefined): { tree: Panels["nwb"]
     const stim = group("stimulus/presentation");
     if (stim && keys(stim).length) tree.push({ path: "/stimulus/presentation", what: `${keys(stim).length} command series made from the protocol, marked as made` });
     const icephys = group("general/intracellular_ephys");
-    if (icephys) tree.push({ path: "/general/intracellular_ephys", what: `${keys(icephys).filter((k) => k !== "filtering").length} electrode(s) and the amplifier settings` });
+    const electrodes = icephys ? keys(icephys).filter((k) => (icephys.get(k) as H5Group).attrs?.neurodata_type?.value === "IntracellularElectrode").length : 0;
+    if (icephys && electrodes) tree.push({ path: "/general/intracellular_ephys", what: `${electrodes} electrode(s)` });
     const o = group("general/original_file");
     if (o) {
       const residual = o.get("residual") as H5Dataset | null;

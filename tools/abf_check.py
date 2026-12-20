@@ -9,7 +9,8 @@ For each file: convert it with `node src/cli.ts convert` into a temporary folder
      every sample of every channel, the channel's unit, the sampling rate and the count of samples;
      The samples, units, rate and sweep count are compared with Neo's reading too. The converter's field offsets and its
      rules for steps were taken from pyABF, so agreeing with pyABF shows that they were taken correctly and no more;
-     Neo's reader is other people's code, with its own reading of Axon's header;
+     Neo's reader is other people's code, with its own reading of Axon's header. When each sweep began is compared with
+     Neo's too, for the files that say it (a synch array);
   3. compare every command series (made from the epoch table) with pyABF's sweepC for the same output and sweep, and
      the tags (time and comment) with pyABF's. For ABF 1 only the epochs are compared, not the stretches before and
      after them: pyABF takes an ABF 1 file's holding level from its first epoch's level, which is not the holding level.
@@ -26,7 +27,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from restore_check import rebuild  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = {"": 1, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6}
 
@@ -65,6 +66,12 @@ def neo_problems(path, by_channel):
                 problems.append(f"channel {ch}: {len(groups)} sweeps, Neo reads {n.segment_count(0)}")
                 continue
             for s, part in enumerate(parts):
+                if k == 0 and len(parts) == len(groups) and json.loads(part[0].attrs["comments"])["sweepsFrom"] == "synch array":
+                    first, start = (float(g["starting_time"][()]) for g in (groups[0], part[0]))
+                    theirs_start = n.segment_t_start(0, s) - n.segment_t_start(0, 0)
+                    neo_problems.starts += 1
+                    if abs(start - first - theirs_start) > 1e-4:
+                        problems.append(f"sweep {s + 1}: began {start - first} s after the first, Neo reads {theirs_start}")
                 raw = n.get_analogsignal_chunk(block_index=0, seg_index=s, stream_index=stream, channel_indexes=[k])
                 theirs = n.rescale_signal_raw_to_float(raw, dtype="float64", stream_index=stream, channel_indexes=[k])[:, 0] * si_factor(unit)
                 mine = np.concatenate([g["data"][()].astype(np.float64) * g["data"].attrs["conversion"] + g["data"].attrs["offset"] for g in part])
@@ -81,6 +88,7 @@ def neo_problems(path, by_channel):
 
 
 neo_problems.joined = set()
+neo_problems.starts = 0
 
 
 def check(path, tmp):
@@ -217,7 +225,7 @@ def main():
                 print(f"  Neo differs  {path}")
                 for p in check.neo[:4]:
                     print(f"        {p}")
-    print(f"{len(files) - failed} of {len(files)} agree with pyABF and rebuild byte for byte; {len(files) - neo_failed} of {len(files)} agree with Neo, which reads the sweeps of {len(neo_problems.joined)} as one")
+    print(f"{len(files) - failed} of {len(files)} agree with pyABF and rebuild byte for byte; {len(files) - neo_failed} of {len(files)} agree with Neo, which reads the sweeps of {len(neo_problems.joined)} as one; {neo_problems.starts} sweep starts compared with Neo's")
     return 1 if failed or neo_failed else 0
 
 

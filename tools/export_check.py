@@ -12,8 +12,8 @@ A sample may differ by the change the ABF's .json states. That statement comes f
 a limit worked out here from the NWB file: half a step of the channel's range in 16 bits (for integers) and one part in
 a million of its largest sample (what storing numbers as 32-bit floats, more than once, can do).
 
-The .json says which series is where. So that it cannot hide one, every patch-clamp series is listed here from the NWB
-file, and each must be in an ABF, once, or among the series the .json says were left out; and each stimulus put with a
+The .json says which series is where. So that it cannot hide one, pynwb lists every patch-clamp series of the NWB file here,
+by what its type is made from (a lab's own type included), and each must be in an ABF, once, or among the series the .json says were left out; and each stimulus put with a
 recording must have its sweep number and its electrode, where the NWB file states both.
 """
 import datetime
@@ -25,10 +25,10 @@ import sys
 import h5py
 import numpy as np
 import pyabf
+import pynwb
 from neo.rawio import AxonRawIO
 
 TO = {"V": 1, "mV": 1e-3, "uV": 1e-6, "A": 1, "mA": 1e-3, "uA": 1e-6, "nA": 1e-9, "pA": 1e-12}
-KINDS = {"VoltageClampSeries", "CurrentClampSeries", "IZeroClampSeries", "VoltageClampStimulusSeries", "CurrentClampStimulusSeries"}
 EPS = float(np.finfo(np.float32).eps)
 STORED = 1e-6
 
@@ -53,10 +53,12 @@ def series(h, path, unit, choices):
     return (x * conv + off) / TO[unit]
 
 
-def patch_clamp(h):
-    """The path of every patch-clamp recording and stimulus in the NWB file."""
-    return {f"/{where}/{name}" for where in ("acquisition", "stimulus/presentation") for name in h.get(where, {})
-            if str(first(h[where][name].attrs.get("neurodata_type", ""))) in KINDS}
+def patch_clamp(nwb):
+    """The path of every patch-clamp recording and stimulus in the NWB file, as pynwb reads it."""
+    with pynwb.NWBHDF5IO(nwb, "r", load_namespaces=True) as io:
+        f = io.read()
+        return {f"/{where}/{name}" for where, held in (("acquisition", f.acquisition), ("stimulus/presentation", f.stimulus))
+                for name, x in held.items() if isinstance(x, pynwb.icephys.PatchClampSeries)}
 
 
 def pair(h, response, stimulus, count):
@@ -184,8 +186,7 @@ def main():
             print(f"FAIL {path.split('/')[-1]}")
             for w in wrong[:5]:
                 print(f"     {w}")
-    with h5py.File(nwb, "r") as h:
-        there = patch_clamp(h)
+    there = patch_clamp(nwb)
     lost, twice = sorted(there - set(seen) - left), sorted(p for p, k in seen.items() if k > 1)
     for what, which in (("in no ABF given, and not said to be left out", lost), ("in more than one place", twice)):
         if which:

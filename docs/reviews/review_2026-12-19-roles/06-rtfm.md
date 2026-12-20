@@ -119,3 +119,72 @@ Verified against a source: yes.
 For the record: the DANDI check installed dandi 0.82.0 into my scratch folder, and the run made an automatic version lookup to rig.mit.edu, which failed.
 
 unreached: 2
+
+---
+
+# Addendum to the role 6 report: HEKA's format notes and the PatchMaster Next release notes
+
+Both sources are now read. Result: 1 new major, 1 new minor, and finding 4 of my report drops from major to minor with new wording. The snapshot is unchanged. From HEKA's zip I only unpacked files in my scratch folder; nothing was installed and no HEKA program was run. To see which rules real files follow, I also ran short read-only scripts that use the snapshot's own reader on HEKA's three demo files and pyHEKA's test file. The three demo files match the SHA-256 values in docs/demonstration-public-patchmaster.md.
+
+## New findings
+
+### 9. MAJOR: PatchMaster's stored trace time offset is neither applied nor mentioned, but the README promises the real start time
+Verified against a source: yes.
+
+**Location and text**
+- README.md:58-60: samples are stored with "the sampling rate and the real start time beside them".
+
+**Evidence**
+- HEKA's notes list `TrTimeOffset` at byte 80 of the trace record, in both the v9 and v1000 sets. No file in `src/` reads it.
+- `src/dat.ts` computes the start as sweep time plus `TrXStart`. The series' comments do not carry the offset either.
+- It is not 0 in 70 traces of two public files: 24 in DemoData.dat (0.05 ms) and 46 in FMN_DemoData.dat (0.5 or 1 ms).
+- In all 70 it is exactly half the sampling interval, and all 70 are written as plain `TimeSeries`, not amplifier channels.
+- That fits the PATCHMASTER NEXT manual (December 2025): for compressed traces "The Time Offset is set to the middle of the compression interval". The manual also defines it generally as "Time delay of DA or AD channels".
+- The effect seen is at most half a sample. The round trip is not affected, because the value stays in the residual.
+
+**Fix**
+- Put the stored offset in each series' comments, and decide whether to add it to `starting_time`.
+- Until then, say in the README that the start is the sweep's time plus the trace's X start, and that a stored time offset is not applied.
+
+### 10. MINOR: the fallback to the amplifier state in the series record can read leftover memory in newer files
+Verified against a source: yes for the notes and the bytes. No wrong value was produced in the files I read.
+
+**Location**
+- `src/hekaAmp.ts`, `stateFor`. It bears on README.md:250, "Decoded from the `.amp` tree or the series record".
+
+**Evidence**
+- If the `.amp` lookup fails, the code falls back to the state at byte 472 of the series record, even when the reference at byte 128 is not 0.
+- The v1000 notes rename that field `SeOldAmpState` and say the state "is now stored in the .amp file". They allow the local copy when the reference is 0.
+- In FMN_DemoData.dat (Next 1.5.0), the local copy I printed is not a state: its version text is unprintable and its gain is 5e-310. `parseAmplifierState` rejects only all-zero bytes, so a mode byte that happened to be 1 or 2 would pass as valid.
+- In the files I read, every trace with an amplifier number found its state in the `.amp` tree, so the fallback was never used.
+
+**Fix**
+- Use the local copy only when the reference is 0 or the file has no `.amp` tree, and require a plausible version text such as `EPC_v9`.
+
+## Revision of finding 4: now MINOR
+
+**Location and text**
+- docs/demonstration-public-patchmaster.md:15: "PatchMaster Next 1.0 to 1.5 writes the same layout as PatchMaster from v2x90.3 on; only the version text differs."
+
+**What the sources say**
+- **At 1.3:** the 1.3 and 1.4.1 release notes describe no format change. They say Next 1.3 reads files from PatchMaster 2x91 or later, and that 2x91 can open Next 1.3 files. The 1.5, 1.5.1 and 1.5.2 notes mention no data format change either.
+- The "due to a file format change" sentence for 1.3 to 1.5.2 appears only in HEKA's support article, which names 2x92 where the release notes say 2x91.
+- **In the bytes:** FMN_DemoData.dat (Next 1.5.0) has the same `.pul` and `.amp` record sizes and format number 1000 as DemoData.dat (PatchMaster v2x90.4). This supports the document's sentence. I did not inspect the Next 1.0.0 file.
+
+**Fix**
+- Keep the claim but state its basis: "The files from Next 1.0.0 and 1.5.0 read with the same layout as PatchMaster v2x90.3 and later. Versions 1.1 to 1.4 were not run. HEKA's support page mentions a format change for 1.3 to 1.5.2; its release notes describe none."
+
+## Checked and found right
+- **Field offsets.** I compared 152 offsets in `src/heka.ts` and `src/hekaAmp.ts` with the notes by script. All match v9. All match v1000 too, where bytes 128 and 472 keep their place but are renamed `SeAmplStateRef` and `SeOldAmpState`.
+- **Interleave.** HEKA's `DataFile` notes define the skip as the distance "from beginning of an interleave block to the beginning of the following interleaved block". The code and the README use it that way. None of the four files I read is interleaved, so "tested on made-up bytes only" stands.
+- **The rule at byte 128.** A reference of 0 means use the local state. The code has no explicit test for 0, but it gets the same result: no `.amp` tree I read has a series numbered 0, so the lookup fails and the local state is used. The 17 series with reference 0 are all in DemoData.dat, which has no amplifier traces.
+- **The flag at byte 124.** The v1000 notes say a value above 0 means load the local state. The code ignores the flag, and on these files that is the right choice. Where I printed it, the value was 472, which is the old v9 meaning (the state's byte offset). In FMN_DemoData.dat, 10 amplifier traces have the flag above 0; there the `.amp` state matches the trace's own series conductance and bandwidth, and the local copy matches neither. In Evoked_APs.dat the two copies are the same. A comment in `stateFor` recording this would help.
+- **Byte order.** The per-trace little-endian bit is set in every trace of the four files, which agrees with the bundle header the code uses.
+- **Format change at 1.6.** The 1.6.0 release notes (15 December 2025) confirm it: "To support large data files, the file format had to be changed slightly." They give no layout. The documents' statement that HEKA has published no description of it agrees with everything I found. The 1.7.0 notes describe no further format change.
+
+## Still not checked
+- PatchMaster samples against another reader, for the reason in my report: the command was blocked by auto mode, and I have not tried it another way.
+
+This replaces the "Not checked" entries in my report for HEKA's format notes and the Next 1.6 release notes. The format notes were read from the GitHub mirror, not from HEKA's own server.
+
+unreached: 0

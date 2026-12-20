@@ -64,3 +64,6 @@ Nothing is decided here for ABF: no bridge field has been found in either ABF ve
   the NWB file are now "Consistent on one rig". HEKA's PatchMaster manual (June 2023) defines the trace's Rs-value as
   "Compensated Series resistance value", which supports the reading; that the amplifier's field of the same name means the same
   is still inferred.
+- 2026-12-19, later the same day. A public file has the same relation: HEKA's `FMN_DemoData.dat` (PatchMaster Next 1.5.0, another
+  amplifier) holds one bridge value in 84 current-clamp series, equal to sRsFraction / sGSeries. What was set there is not known,
+  so the reading is still an assumption. "Every one looked at" above: how many were looked at was not recorded.

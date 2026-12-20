@@ -114,6 +114,16 @@ const headingsClear = async (page) => {
   await page.evaluate(() => scrollTo(0, 0));
 };
 /** No label of a trace runs out of its drawing, where it would lose a minus sign. */
+/** A trace's labels are near the size of the page's text, at any width. */
+const labelsSized = async (page) => {
+  const px = await page.evaluate(() => Math.max(...[...document.querySelectorAll(".trace text")].map((t) => t.getBoundingClientRect().height)));
+  if (px > 24) throw new Error(`a trace's label is ${Math.round(px)} px tall`);
+};
+/** Nothing of the diagram of the two places is out of view. */
+const mapWhole = async (page) => {
+  const hidden = await page.evaluate(() => [...document.querySelectorAll(".map *")].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && e.clientWidth > 0));
+  if (hidden) throw new Error("part of the diagram is out of view");
+};
 const labelsFit = async (page) => {
   const out = await page.evaluate(() => [...document.querySelectorAll(".trace text")].filter((t) => { const a = t.getBoundingClientRect(), b = t.ownerSVGElement.getBoundingClientRect(); return a.left < b.left - 0.5 || a.right > b.right + 0.5; }).map((t) => t.textContent));
   if (out.length) throw new Error(`labels run out of their trace: ${out.join(", ")}`);
@@ -123,7 +133,7 @@ try {
     if ((await theme(page)) !== "dark") throw new Error("a first visit is not dark");
     await identical(page);
     await headingsClear(page);
-    for (const width of [701, 768, 1024, 1280, 1420, 1421]) { await page.setViewportSize({ width, height: 1000 }); await headingsClear(page); }
+    for (const width of [701, 768, 1024, 1280, 1420, 1421]) { await page.setViewportSize({ width, height: 1000 }); await headingsClear(page); await labelsSized(page); await mapWhole(page); if (width === 1024) await page.screenshot({ path: `${out}/stacked.png`, fullPage: true }); }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await labelsFit(page);
   });
@@ -148,7 +158,7 @@ try {
     if ((await theme(page)) !== "light") throw new Error("the light theme was not kept after a reload");
     await identical(page);
   });
-  await visit("phone", { width: 390, height: 844 }, async (page) => { await identical(page); await headingsClear(page); });
+  await visit("phone", { width: 390, height: 844 }, async (page) => { await identical(page); await headingsClear(page); await labelsSized(page); await mapWhole(page); });
   for (const recording of rest) {
     await visit(`recording ${basename(recording)}`, { width: 1440, height: 1000 }, async (page) => {
       await identical(page);

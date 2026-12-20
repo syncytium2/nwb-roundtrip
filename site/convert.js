@@ -783,7 +783,7 @@ function stateFor(seriesRecord, littleEndian, amplIndex, ampTree) {
 }
 
 // src/datAmp.ts
-var BRIDGE_ASSUMPTION = `ASSUMED: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: "Rs Comp becomes a 'bridge' adjustment"), and that sRsValue is the resistance compensated, in ohms (HEKA's format notes name the field and do not define it; its PatchMaster manual of June 2023 defines the trace's value of the same name as "Compensated Series resistance value"; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Consistent on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) the value written is 95 percent of the stored series resistance, and the experimenter remembers 95 percent as the bridge setting (2026-12-18; there is no written note). Not checked on another amplifier or PatchMaster version.`;
+var BRIDGE_ASSUMPTION = `ASSUMED: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: "Rs Comp becomes a 'bridge' adjustment"), and that sRsValue is the resistance compensated, in ohms (HEKA's format notes name the field and do not define it; its PatchMaster manual of June 2023 defines the trace's value of the same name as "Compensated Series resistance value"; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Consistent on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) the value written is 95 percent of the stored series resistance, and the experimenter remembers 95 percent as the bridge setting (2026-12-18; there is no written note). In one public file from another amplifier, HEKA's FMN_DemoData.dat (PatchMaster Next 1.5.0), it is sRsFraction / sGSeries too, and nobody has said what was set.`;
 function standardFields(type, found, trace) {
   if (!found) return [];
   const s = found.state;
@@ -869,7 +869,7 @@ function readAmplifiers(bytes, heka, ampFile = null) {
   return {
     deviceDescription: [
       `Patch-clamp amplifier(s) as driven by PatchMaster ${heka.version}.${name ? ` PatchMaster names the amplifier "${name}".` : ""}`,
-      `Where PatchMaster stored an amplifier state for a series, the liquid junction potential, pipette offset, holding potential, C-fast amplitudes and time constant, and filter bandwidth are fields of the series (ndx-roundtrip extension), and the whole state is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
+      `Where PatchMaster stored an amplifier state for a series, the liquid junction potential and pipette offset are fields of the series (ndx-roundtrip extension), and in voltage clamp also the holding potential, the C-fast amplitudes and time constant, and the filter bandwidth, and the whole state is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
       `In NWB's own fields: gain (sCurrentGain, V/A, voltage clamp), capacitance_slow and whole_cell_capacitance_comp (both the trace's C-slow, the same value; 0 means none applied), whole_cell_series_resistance_comp (1/G-series, only when C-slow is not 0), resistance_comp_correction (100 x sRsFraction; 0 when the compensation is off), capacitance_fast (sCFastAmp1 + sCFastAmp2, the amplifier's C-Fast Total: the sum of the unfiltered and the filtered C-fast amplitude, as HEKA's EPC 10 USB manual defines it; the two amplitudes and the time constant are also written apart, as capacitance_fast_amplitude_1, _2 and capacitance_fast_tau), bias_current (sCCIHold, current clamp), capacitance_compensation (current clamp: sCFastAmp1 + sCFastAmp2 when sCCCFastOn is set; left out when it is not), bridge_balance (current clamp: sRsValue when sRsOn is set, 0 when it is not).`,
       `bridge_balance rests on a reading HEKA does not state. ${BRIDGE_ASSUMPTION} The stored sRsValue, sRsFraction and sGSeries are in each series' comments.`,
       `Not written, because the file holds no value known to mean that: resistance_comp_bandwidth, resistance_comp_prediction, gain in current clamp.`,
@@ -948,6 +948,13 @@ async function planDat(bytes, companions = []) {
   return { heka, traces, start: known ? acquisitionClock(startStamp) : null, startStamp: known ? startStamp : 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
 }
 var DTYPE = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
+function madeHow(t, littleEndian) {
+  const r = t.trace.record;
+  if (r.byteLength < 66) return { isLeak: false, isVirtual: false, leakTraces: 0, averageCount: 0 };
+  const v = new DataView(r.buffer, r.byteOffset, r.byteLength), kind = v.getUint16(64, littleEndian);
+  const isLeak = (kind & 2) !== 0;
+  return { isLeak, isVirtual: (kind & 4) !== 0, leakTraces: isLeak ? 0 : v.getInt32(60, littleEndian), averageCount: v.getInt32(52, littleEndian) };
+}
 function kindOf(t) {
   const { yUnit, recordingMode, amplIndex } = t.trace;
   const unit = yUnit === "V" ? "volts" : yUnit === "A" ? "amperes" : yUnit || "unknown";
@@ -986,6 +993,13 @@ function datSeries(plan, bytes) {
   ];
   const zeroed = plan.traces.filter((t) => t.trace.zeroData !== 0).length;
   const zeroNote = zeroed ? `PatchMaster stored a zero offset for ${zeroed} of the ${plan.traces.length} traces. It is given in the series' comments (zeroData_not_applied, in the trace's unit) and is not subtracted from the samples. PatchMaster subtracts it on its screen and in its exports when "Subtract Zero Offset" is on, so its numbers can differ from these by that amount.` : "";
+  const how = new Map(plan.traces.map((t) => [t, madeHow(t, heka.littleEndian)]));
+  const count = (f) => [...how.values()].filter(f).length;
+  const leaks = count((h) => h.isLeak), subtracted = count((h) => h.leakTraces > 0);
+  const leakNote = [
+    ...subtracted ? [`${subtracted} of the ${plan.traces.length} traces were leak-subtracted by PatchMaster before it stored them (leakTraces_subtractedByPatchMaster in the series' comments). Do not subtract the leak again.`] : [],
+    ...leaks ? [`${leaks} of the series are leak responses, not responses to the protocol: the series' description says so.`] : []
+  ].join(" ");
   const amplifiers = [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b);
   return {
     format: plan.unbundled ? "patchmaster-unbundled" : "patchmaster-bundle",
@@ -995,12 +1009,12 @@ function datSeries(plan, bytes) {
     electrodes: amplifiers.map((n) => ({ name: `electrode_${n}`, description: `PatchMaster amplifier ${n}` })),
     series: plan.traces.map((t) => {
       const { trace, series, sweep, group } = t;
-      const kind = kindOf(t);
+      const kind = kindOf(t), h = how.get(t);
       return {
         name: t.name,
         type: kind.type,
         unit: kind.unit,
-        description: `PatchMaster group ${group.index} "${group.label}", series ${series.index} "${series.label}", sweep ${sweep.index}, trace ${trace.index} "${trace.label}"`,
+        description: `PatchMaster group ${group.index} "${group.label}", series ${series.index} "${series.label}", sweep ${sweep.index}, trace ${trace.index} "${trace.label}"${h.isLeak ? ". A leak response, recorded for leak subtraction: not the response to the protocol" : ""}${h.isVirtual ? ". Computed by PatchMaster, not recorded" : ""}`,
         // what the trace record says about itself, as stored: not applied to the samples
         comments: {
           recordingMode: trace.recordingMode,
@@ -1012,6 +1026,8 @@ function datSeries(plan, bytes) {
           xStart_s: trace.xStart,
           timeOffset_s_not_applied: trace.timeOffset,
           bandwidth_Hz: trace.bandwidth,
+          ...h.leakTraces > 0 ? { leakTraces_subtractedByPatchMaster: h.leakTraces } : {},
+          ...h.averageCount > 1 ? { averageCount: h.averageCount } : {},
           cSlow_F: trace.cSlow,
           rsValue_ohm: trace.rsValue,
           holding: trace.holding,
@@ -1034,7 +1050,7 @@ function datSeries(plan, bytes) {
       };
     }),
     remarks,
-    notes: [...remarks, ...zeroNote ? [zeroNote] : [], ...u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : []],
+    notes: [...remarks, ...zeroNote ? [zeroNote] : [], ...leakNote ? [leakNote] : [], ...u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : []],
     residualNote: plan.unbundled ? "the .dat's header and every byte of it that is in no trace the .pul describes" : "the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them"
   };
 }
@@ -33472,7 +33488,9 @@ function readNwb(path, first) {
     const acq = group("acquisition");
     if (acq) {
       const names = keys(acq);
-      tree.push({ path: "/acquisition", what: `${names.length} series of recorded samples, stored as the original stored them` });
+      const typeOf2 = (n) => String(f.get(`acquisition/${n}`).attrs.neurodata_type?.value);
+      const tags = names.filter((n) => typeOf2(n) === "AnnotationSeries");
+      tree.push({ path: "/acquisition", what: `${names.length - tags.length} series of recorded samples, stored as the original stored them${tags.length ? ", and the tags the experimenter typed" : ""}` });
       for (const n of names.slice(0, 3)) {
         const d = f.get(`acquisition/${n}/data`);
         const type = f.get(`acquisition/${n}`).attrs.neurodata_type?.value;

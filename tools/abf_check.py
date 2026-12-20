@@ -18,6 +18,10 @@ For each file: convert it with `node src/cli.ts convert` into a temporary folder
      ASCII from a comment (this tool keeps it), and for an ABF 1 file pyABF times a tag in sample intervals divided by
      the channel count, where Axon's header gives tag times in synch time units (fSynchTimeUnit) when that is not 0,
      as it does the sweeps' starts. The check applies Axon's unit to pyABF's count.
+     For ABF 2 the commands are compared with Neo's too (read_raw_protocol, its own code from the epoch table). Neo does
+     not read the setting that leaves an output at its last level between sweeps; for an output so set, the samples before and
+     after the epochs may differ from Neo's, and how many series do is said. Neo offers no commands for ABF 1. Neo's times for tags are not used: they lie past the
+     end of the recording in at least one file.
 Needs neo, and pyabf importable (PYTHONPATH to a pyABF checkout's src/ will do). Nothing is kept.
 """
 import json, os, re, subprocess, sys, tempfile
@@ -27,7 +31,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from restore_check import rebuild  # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = {"": 1, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3, "k": 1e3, "M": 1e6}
 
@@ -87,6 +91,46 @@ def neo_problems(path, by_channel):
     return problems, worst
 
 
+def neo_commands(path, made):
+    """The command series against Neo's, for ABF 2: how many agree at every sample, and what differs."""
+    from neo.rawio import AxonRawIO
+    n = AxonRawIO(filename=path)
+    n.parse_header()
+    try:
+        segments, names, units = n.read_raw_protocol()
+    except Exception as e:  # ABF 1, or no protocol that Neo reads
+        return 0, 0, [] if int(n._axon_info["fFileVersionNumber"]) < 2 else [f"Neo reads no protocol: {type(e).__name__}"]
+    if not len(segments):
+        return 0, 0, []
+    agree, held, problems = 0, 0, []
+    for dac, groups in sorted(made.items()):
+        about = json.loads(groups[0].attrs["comments"])
+        at = next((i for i, d in enumerate(n._axon_info["listDACInfo"]) if d["nDACNum"] == dac), None)
+        if at is None:
+            problems.append(f"DAC {dac}: Neo has no such output")
+            continue
+        for k, g in enumerate(groups):
+            mine = g["data"][()] * g["data"].attrs["conversion"] / si_factor(about["unitAsStored"])
+            theirs = np.asarray(segments[k][at], dtype=np.float64)
+            if len(mine) != len(theirs):
+                problems.append(f"DAC {dac} sweep {k + 1}: {len(mine)} command samples, Neo {len(theirs)}")
+                break
+            off = np.flatnonzero(np.abs(mine - theirs) > 1e-6 * max(1.0, np.abs(mine).max()))
+            first = len(mine) // 64
+            end = first + sum(e["firstDuration_samples"] + e["durationIncrement_samples"] * k for e in about["epochs"])
+            inside = off[(off >= first) & (off < end)]
+            if len(inside):
+                problems.append(f"DAC {dac} sweep {k + 1}: differs from Neo's inside the epochs, from sample {inside[0]}")
+                break
+            if len(off) and ("stays" not in str(about.get("betweenSweeps")) or np.ptp(mine[:first]) > 0 or np.ptp(mine[end:]) > 0):
+                problems.append(f"DAC {dac} sweep {k + 1}: differs from Neo's outside the epochs, and the output is not said to stay at its last level")
+                break
+            agree += not len(off)
+            held += bool(len(off))
+    return agree, held, problems
+
+
+neo_commands.agree = neo_commands.held = 0
 neo_problems.joined = set()
 neo_problems.starts = 0
 
@@ -147,6 +191,10 @@ def check(path, tmp):
         for name in sorted(f["stimulus/presentation"]):
             made.setdefault(int(re.search(r"_dac(\d+)", name).group(1)), []).append(f["stimulus/presentation"][name])
         check.commands = 0
+        agree, held, differ = neo_commands(path, made)
+        neo_commands.agree += agree
+        neo_commands.held += held
+        check.neo = [*check.neo, *differ]
         for dac, groups in sorted(made.items()):
             if len(groups) != abf.sweepCount:
                 problems.append(f"DAC {dac}: {len(groups)} command series, pyABF reads {abf.sweepCount} sweeps")
@@ -225,7 +273,7 @@ def main():
                 print(f"  Neo differs  {path}")
                 for p in check.neo[:4]:
                     print(f"        {p}")
-    print(f"{len(files) - failed} of {len(files)} agree with pyABF and rebuild byte for byte; {len(files) - neo_failed} of {len(files)} agree with Neo, which reads the sweeps of {len(neo_problems.joined)} as one; {neo_problems.starts} sweep starts compared with Neo's")
+    print(f"{len(files) - failed} of {len(files)} agree with pyABF and rebuild byte for byte; {len(files) - neo_failed} of {len(files)} agree with Neo, which reads the sweeps of {len(neo_problems.joined)} as one; {neo_problems.starts} sweep starts compared with Neo's; of the ABF 2 command series {neo_commands.agree} agree with Neo's at every sample and {neo_commands.held} but for the level held between sweeps")
     return 1 if failed or neo_failed else 0
 
 

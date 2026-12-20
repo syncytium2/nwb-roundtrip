@@ -102,6 +102,19 @@ export async function planDat(bytes: Uint8Array, companions: readonly Companion[
 
 const DTYPE: Record<string, Dtype> = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
 
+/**
+ * What PatchMaster did to a trace before it stored it, from the trace's record (HEKA's PulsedFile_v9.txt: TrAverageCount
+ * at 52, TrLeakTraces at 60, TrDataKind at 64, whose bit 1 is IsLeak and bit 2 IsVirtual). "Traces with leak pulses are
+ * stored leak-subtracted" (HEKA, DataFormat_v1000.pdf), and the leak responses are traces of their own when they are kept.
+ */
+export function madeHow(t: DatTrace, littleEndian: boolean): { isLeak: boolean; isVirtual: boolean; leakTraces: number; averageCount: number } {
+  const r = t.trace.record;
+  if (r.byteLength < 66) return { isLeak: false, isVirtual: false, leakTraces: 0, averageCount: 0 };
+  const v = new DataView(r.buffer, r.byteOffset, r.byteLength), kind = v.getUint16(64, littleEndian);
+  const isLeak = (kind & 2) !== 0;
+  return { isLeak, isVirtual: (kind & 4) !== 0, leakTraces: isLeak ? 0 : v.getInt32(60, littleEndian), averageCount: v.getInt32(52, littleEndian) };
+}
+
 /** Which NWB type a trace is, and its unit in NWB's words. */
 function kindOf(t: DatTrace): { type: SeriesPlan["type"]; unit: string } {
   const { yUnit, recordingMode, amplIndex } = t.trace;
@@ -153,6 +166,13 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
   ];
   const zeroed = plan.traces.filter((t) => t.trace.zeroData !== 0).length;
   const zeroNote = zeroed ? `PatchMaster stored a zero offset for ${zeroed} of the ${plan.traces.length} traces. It is given in the series' comments (zeroData_not_applied, in the trace's unit) and is not subtracted from the samples. PatchMaster subtracts it on its screen and in its exports when "Subtract Zero Offset" is on, so its numbers can differ from these by that amount.` : "";
+  const how = new Map(plan.traces.map((t) => [t, madeHow(t, heka.littleEndian)]));
+  const count = (f: (h: ReturnType<typeof madeHow>) => boolean) => [...how.values()].filter(f).length;
+  const leaks = count((h) => h.isLeak), subtracted = count((h) => h.leakTraces > 0);
+  const leakNote = [
+    ...(subtracted ? [`${subtracted} of the ${plan.traces.length} traces were leak-subtracted by PatchMaster before it stored them (leakTraces_subtractedByPatchMaster in the series' comments). Do not subtract the leak again.`] : []),
+    ...(leaks ? [`${leaks} of the series are leak responses, not responses to the protocol: the series' description says so.`] : []),
+  ].join(" ");
   const amplifiers = [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b);
   return {
     format: plan.unbundled ? "patchmaster-unbundled" : "patchmaster-bundle",
@@ -166,14 +186,15 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
     electrodes: amplifiers.map((n) => ({ name: `electrode_${n}`, description: `PatchMaster amplifier ${n}` })),
     series: plan.traces.map((t) => {
       const { trace, series, sweep, group } = t;
-      const kind = kindOf(t);
+      const kind = kindOf(t), h = how.get(t)!;
       return {
         name: t.name, type: kind.type, unit: kind.unit,
-        description: `PatchMaster group ${group.index} "${group.label}", series ${series.index} "${series.label}", sweep ${sweep.index}, trace ${trace.index} "${trace.label}"`,
+        description: `PatchMaster group ${group.index} "${group.label}", series ${series.index} "${series.label}", sweep ${sweep.index}, trace ${trace.index} "${trace.label}"${h.isLeak ? ". A leak response, recorded for leak subtraction: not the response to the protocol" : ""}${h.isVirtual ? ". Computed by PatchMaster, not recorded" : ""}`,
         // what the trace record says about itself, as stored: not applied to the samples
         comments: {
           recordingMode: trace.recordingMode, amplIndex: trace.amplIndex, adcChannel: trace.adcChannel, dataFormat: trace.dataFormat,
           dataScaler: trace.dataScaler, zeroData_not_applied: trace.zeroData, xStart_s: trace.xStart, timeOffset_s_not_applied: trace.timeOffset, bandwidth_Hz: trace.bandwidth,
+          ...(h.leakTraces > 0 ? { leakTraces_subtractedByPatchMaster: h.leakTraces } : {}), ...(h.averageCount > 1 ? { averageCount: h.averageCount } : {}),
           cSlow_F: trace.cSlow, rsValue_ohm: trace.rsValue, holding: trace.holding,
           sweepTime_stamp: sweep.time, ...(t.stampFrom === "sweep" ? {} : { startTimeFrom: t.stampFrom === "series" ? "the series' time: the sweep's own was not set" : "nothing: neither the sweep nor its series has a time" }), sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
           amplifier: amps.comments(kind.type, t),
@@ -186,7 +207,7 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
       };
     }),
     remarks,
-    notes: [...remarks, ...(zeroNote ? [zeroNote] : []), ...(u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : [])],
+    notes: [...remarks, ...(zeroNote ? [zeroNote] : []), ...(leakNote ? [leakNote] : []), ...(u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : [])],
     residualNote: plan.unbundled
       ? "the .dat's header and every byte of it that is in no trace the .pul describes"
       : "the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them",

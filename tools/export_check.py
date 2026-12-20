@@ -14,8 +14,11 @@ a million of its largest sample (what storing numbers as 32-bit floats, more tha
 
 The .json says which series is where. So that it cannot hide one, pynwb lists every patch-clamp series of the NWB file here,
 by what its type is made from (a lab's own type included), and each must be in an ABF, once, or among the series the .json says were left out; and each stimulus put with a
-recording must have its sweep number and its electrode, where the NWB file states both.
+recording must have its sweep number and its electrode, where the NWB file states both; must be the stimulus that NWB's
+IntracellularRecordingsTable puts with that recording, where the file has one; and must begin when the recording does,
+where the starts of the file's recordings differ. Pairs that nothing in the file can judge are counted.
 """
+import collections
 import datetime
 import hashlib
 import json
@@ -61,10 +64,38 @@ def patch_clamp(nwb):
                 for name, x in held.items() if isinstance(x, pynwb.icephys.PatchClampSeries)}
 
 
+def table(h):
+    """What NWB's IntracellularRecordingsTable says: for each recording, the stimuli put with it."""
+    t = h.get("general/intracellular_ephys/intracellular_recordings")
+    out = {}
+    if t is None or "responses/response" not in t or "stimuli/stimulus" not in t:
+        return out
+    for r, s in zip(t["responses/response"][:], t["stimuli/stimulus"][:]):
+        if r["count"] > 0 and s["count"] > 0 and r["timeseries"] and s["timeseries"]:
+            out.setdefault(h[r["timeseries"]].name, set()).add(h[s["timeseries"]].name)
+    return out
+
+
+def began(x):
+    return float(first(x["starting_time"][()])) if "starting_time" in x else float("nan")
+
+
 def pair(h, response, stimulus, count):
-    """Whether the NWB file's own sweep numbers and electrodes contradict this pair; counts the pairs it can judge."""
+    """Whether anything the NWB file says contradicts this pair; counts the pairs it can judge, and by what."""
     r, s = h[response], h[stimulus]
+    count["pairs"] += 1
     judged = False
+    stated = count["table"].get(response)
+    if stated:
+        if stimulus not in stated:
+            return f"{stimulus} is put with {response}, with which the file's table of recordings puts {', '.join(sorted(stated))}"
+        count["pairs by the table"] += 1
+        judged = True
+    a, b = began(r), began(s)
+    if np.isfinite(a) and np.isfinite(b) and count["starts"][a] == 1:
+        if a != b:
+            return f"{stimulus} is put with {response}, and begins {b - a:.6g} s from it"
+        judged = True
     for same in ("sweep", "electrode"):
         if same == "sweep":
             a, b = (x.attrs.get("sweep_number") for x in (r, s))
@@ -77,7 +108,7 @@ def pair(h, response, stimulus, count):
         if a != b:
             return f"{stimulus} is put with {response}, whose {same} is another"
         judged |= same == "sweep"
-    count["pairs judged"] += judged
+    count["pairs not judged"] += not judged
     return None
 
 
@@ -175,7 +206,10 @@ def main():
         return 1
     nwb, abfs = sys.argv[1], sys.argv[2:]
     bad, seen, left = 0, {}, set()
-    count = {"sweeps": 0, "starts compared": 0, "starts not compared": 0, "commands in the table": 0, "pairs judged": 0, "largest": {}}
+    count = {"sweeps": 0, "starts compared": 0, "starts not compared": 0, "commands in the table": 0, "pairs": 0, "pairs by the table": 0, "pairs not judged": 0, "largest": {}}
+    with h5py.File(nwb, "r") as h:
+        count["table"] = table(h)
+        count["starts"] = collections.Counter(began(x) for k, x in h["acquisition"].items() if isinstance(x, h5py.Group))
     for path in abfs:
         try:
             wrong = check(nwb, path, seen, left, count)
@@ -197,7 +231,8 @@ def main():
     print(f"  series: {len(there)} in the NWB file, {len(there & set(seen))} in the ABF files, {len(there & left)} left out and said to be")
     print(f"  samples: both readers; largest change {largest}")
     print(f"  sweep starts: {count['starts compared']} compared (Neo), {count['starts not compared']} not, where the NWB file gives none that an ABF can hold")
-    print(f"  commands: {count['commands in the table']} in the epoch table, compared with pyABF's; {count['pairs judged']} pairs agree with the NWB file's sweep numbers")
+    print(f"  commands: {count['commands in the table']} in the epoch table, compared with pyABF's")
+    print(f"  pairs: {count['pairs']}, {count['pairs by the table']} held to the file's table of recordings; {count['pairs not judged']} that only their names support")
     return bad
 
 

@@ -1,6 +1,6 @@
 # How nwb-roundtrip is validated
 
-nwb-roundtrip 0.7.1, 2026-12-19. This page says what has been checked, how, by whom, and what has not.
+nwb-roundtrip 0.7.1, 2026-12-19.
 
 ## The claim
 
@@ -27,6 +27,14 @@ In brief, everything is in the group `/general/original_file`:
    from 0, starts at `offset + k * block_skip`. The last turn may be shorter.
 4. The SHA-256 of the buffer equals the group's `sha256` attribute. A correct rebuild writes every byte exactly once.
 
+For a file of two channels, one sample of 2 bytes a turn (`14o08011_ic_pair.abf`; `block_bytes` 2, `block_skip` 4):
+
+```
+byte in the original   4608   4610   4612   4614   4616   4618
+channel IN 0           k=0           k=1           k=2            offset 4608
+channel IN 1                  k=0           k=1           k=2     offset 4610
+```
+
 A recording of several files has its other files in groups of the type `CompanionFile` inside `/general/original_file`, each
 whole, with its own name and SHA-256.
 
@@ -43,12 +51,12 @@ does the same for any list of files and writes a report.
 |---|---|---|
 | Public: the sample ABF files of the pyABF project (15 ABF 1, 68 ABF 2; 74 name Clampex 9.2 to 11.1, three AXENGN, two AxoScope, one Fetchex, three no program) | 83 | 83 identical |
 | Simulated PatchMaster recording (in this repository) | 1 | identical |
-| PatchMaster recordings found on one lab computer (PatchMaster v2x73 to v2x91, voltage and current clamp, 4.0 GB), version 0.1.1. They may include the twelve in the next row | 166 | 166 identical |
+| PatchMaster recordings found on one lab computer (PatchMaster v2x73 to v2x91, voltage and current clamp, 4.0 GB), version 0.1.1. They may include the twelve of March 2020 | 166 | 166 identical |
 | Tony DeFazio's recordings of GnRH neurons, March 2020 (PatchMaster v2x90.1, voltage and current clamp in one file; 263 MB), version 0.6.0. Named, with hashes, in [demonstration-pna-2020.md](demonstration-pna-2020.md) | 12 | 12 identical |
 | Public PatchMaster files: two written by PatchMaster Next (1.0.0 and 1.5.0), four by PatchMaster of 2004 to 2019. Sources and hashes in [demonstration-public-patchmaster.md](demonstration-public-patchmaster.md) | 6 | 6 identical |
-| Public: PatchMaster recordings three groups published on Zenodo, 1.53 GB, chosen by size before any was run. Sources and hashes in [demonstration-zenodo-patchmaster.md](demonstration-zenodo-patchmaster.md) | 26 | 24 identical, 2 refused: their `.pul` was not published with them |
-| A PatchMaster recording left as separate files by a crash. 82.2 of the 89.8 MB of its `.dat` are in no series: the crash left them undescribed, and they are kept as bytes | 1 (7 files) | all 7 identical |
-| ABF 1.84 recordings from a second lab | 2 | 2 identical |
+| Public: PatchMaster recordings two other laboratories published on Zenodo, 1.65 GB (the 24 are 1.53 GB, 22 of them from one laboratory), chosen by size before any was run. Sources and hashes in [demonstration-zenodo-patchmaster.md](demonstration-zenodo-patchmaster.md) | 26 | 24 identical, 2 refused: their `.pul` was not published with them |
+| A PatchMaster recording left as separate files by a crash. 82.2 of the 89.8 MB of its `.dat` are in no series: the crash left them undescribed, and they are kept as bytes. Version 0.2.1 | 1 (7 files) | all 7 identical |
+| ABF 1.84 recordings from a second lab, version 0.5.1 | 2 | 2 identical |
 
 The public ABF files and the simulated recording are listed with their hashes in [demonstration.md](demonstration.md),
 which anyone can remake; the public PatchMaster files and the twelve of March 2020 are in the files linked above. The 166,
@@ -66,8 +74,7 @@ understood come back too.
 `tools/restore_check.py` is a separate Python program. It reads the NWB file with h5py, follows the four steps above,
 and compares, and it checks that every byte is written once. `tools/abf_check.py` uses the same rebuild. It imports nothing
 from the converter, but the same author and AI wrote it, so it is separate code and not a separate reader.
-Run on the 83 public ABF files, the simulated recording, three of the recordings from Zenodo (`2017_12_18B.dat`,
-`Nov2317A.dat`, `Jan2821C.dat`), one PatchMaster recording that is not public and the crashed one: all rebuild byte for byte.
+Run on the 83 public ABF files, the simulated recording, all 30 public PatchMaster recordings that convert, one PatchMaster recording that is not public and the crashed one: all rebuild byte for byte.
 
 ### 3. Rebuilt from the file alone, by AI agents
 
@@ -122,19 +129,25 @@ were taken correctly, not that both are right.
 Neo 0.14.6 is a second reader, written by others. On the 83 public files it gives the same samples, units and rates. Where the
 file says when its sweeps began (70 files, 1,783 sweeps) it gives the same starts. Of the other 13, four have more than one
 sweep, and Neo reads those as one; they were compared end to end. Two limits: Neo takes part of its way of finding ABF 2
-names and units from pyABF, and no file here has a signal-conditioner gain other than 1, so that term is untested.
+names and units from pyABF, and no file here has a signal-conditioner gain other than 1 or a signal offset
+other than 0, so those two terms are untested. The programmable gain rests on one file.
 
 The 1,341 command series the tool makes for step protocols agree with pyABF's. For the 67 of them from ABF 1 files only the
 epochs are compared, not the stretches before and after, where pyABF takes another holding level.
+Neo makes the commands of ABF 2 files with its own code: 1,260 of those 1,274 are the same at every sample, and 14 differ only
+where an output is set to stay at its last level, a setting Neo does not read.
 
-PatchMaster samples have not been compared with another reader. A wrong scale there would pass every other check on this
-page but our own tests, which hold it to values worked out by hand (voltage clamp, current clamp, and 16-bit, 32-bit integer
-and 32-bit float samples).
+PatchMaster stores the smallest and largest value of each trace. `tools/scale_check.py` reads the samples and the scale from the
+NWB file, and those limits from the original with a reader of its own. Over the 30 public files: 6,707 of 6,796 traces agree, 48
+have none stored, and 41 differ (all 38 of `Evoked_APs.dat`, and 3 of `Nov2317A.dat`, where the largest sample is 0 and the value
+stored is a few steps below). We do not know why. In 2,382 of those that agree, subtracting the stored zero offset would break the
+agreement, which supports leaving it alone. This is PatchMaster's own number, found where HEKA's notes say it is. It is not
+another reader: none has been compared.
 
 ### 5. Valid NWB
 
-- `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0): no errors, on files made from the simulated recording, real PatchMaster
-  recordings, and ABF 1 and ABF 2 files.
+- `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0): no errors, on files made from the simulated recording, all 30 public
+  PatchMaster recordings that convert, and ABF 1 and ABF 2 files.
 - NWB Inspector 0.7.2 and DANDI's validator (dandi 0.82.0): the only findings are about what a recording does not
   hold (subject and cell ID; and, as NWB Inspector's suggestions, experimenter, experiment description, institution and
   keywords). With subject and cell ID given on the command line, DANDI's only remark is "not inside a Dandiset".
@@ -142,14 +155,16 @@ and 32-bit float samples).
 
 ### 6. The program's own tests
 
-104 automated tests, run before every deploy, on simulated and made-up data only.
+105 automated tests, run before every deploy, on simulated and made-up data only.
 
-The page was also given eight public recordings in headless Chromium (2026-12-19, `scripts/site-check.mjs`): the six
-PatchMaster files in [demonstration-public-patchmaster.md](demonstration-public-patchmaster.md) that are not from Zenodo, and
+### 7. The page, in a browser
+
+The page was given eight public recordings in headless Chromium (2026-12-19, `scripts/site-check.mjs`): the six
+PatchMaster files in [demonstration-public-patchmaster.md](demonstration-public-patchmaster.md) and
 `14o08011_ic_pair.abf` and `14o16001_vc_pair_step.abf` from [demonstration.md](demonstration.md). Each came back identical, with
 the SHA-256 listed there. In Firefox and Safari it has converted the simulated recording only.
 
-### 7. ABF files made from NWB (`export`)
+### 8. ABF files made from NWB (`export`)
 
 This is not the round trip: the ABF files are new, and say so. One file from each of ten DANDI dandisets, 520 sweeps in 113
 ABF files (`tools/export_check.py`; the table is in the [README](../README.md#nwb-to-abf-for-programs-that-read-abf)):
@@ -159,18 +174,22 @@ ABF files (`tools/export_check.py`; the table is in the [README](../README.md#nw
 - pyABF reads each command in the epoch table as the NWB file has it, to one part in 100,000. The table is laid out so that
   it does.
 - Neo reads the sweeps' starts as the NWB file gives them for 361 of the 520 sweeps. For the other 159 the NWB file gives
-  none, the same one for all, or starts closer together than the sweeps are long; those sweeps are placed end to end, and
+  none, the same one for all, or starts closer together, within one ABF file, than the sweeps are long; those sweeps are placed end to end, and
   the `.json` says so.
 - Every patch-clamp series in the ten NWB files is in an ABF, by pynwb's list of them.
+- None of the 562 pairs of a stimulus and a recording is contradicted by the NWB file. 277 (000025 and 000148) are the pairs its
+  `IntracellularRecordingsTable` states; 279 are held to its sweep numbers or start times; 6 (001789) rest on names alone. An export
+  with two stimuli exchanged fails the check.
 
-Four public PatchMaster recordings, converted by this tool, were exported and checked in the same way: all agree.
+Of five public PatchMaster recordings converted by this tool, four were exported and agree (`HEKA_Example_File`, `FMN_DemoData`,
+`2026-05-19_001`, `Evoked_APs`). `DemoData` holds no amplifier series and is refused.
 
-Version 0.7.0 had a fault here: it wrote some commands of a few levels up to 1.4 pA off (in 000934, 240 pA as 241.4)
+**ABF files exported with 0.7.0 should be made again.** It wrote some commands of a few levels up to 1.4 pA off (in 000934, 240 pA as 241.4)
 while calling them exact. The check then took its tolerance from the export's own statement and passed them. Both are
-corrected in 0.7.1. ABF files exported with 0.7.0 should be made again. 0.7.0 also refused, or left series out of, NWB files whose
+corrected in 0.7.1. 0.7.0 also refused, or left series out of, NWB files whose
 series are types of their own made from NWB's, this tool's among them, and said wrongly that they were not patch-clamp series.
 
-Not opened in Clampfit or any other program.
+Not opened in Clampfit, or read by anything but pyABF and Neo.
 
 ## What the round trip does not cover
 
@@ -179,15 +198,14 @@ convenience, which is the tool's reading of the file and can be wrong:
 
 - **PatchMaster's zero offset** is stored with some traces. It is given in the series' `comments` and not subtracted;
   PatchMaster subtracts it on its screen and in its exports when told to, so its numbers can differ by a constant.
-- **Start times.** 248 sweeps in three of HEKA's demonstration files hold no clock time. They are given their series' time,
-  and the file says so.
+- **Leak subtraction.** PatchMaster stores a trace recorded with leak pulses already leak-subtracted, and the leak responses as
+  traces of their own. The file says which series are which. HEKA's statement; not tried against a recording made both ways.
+- **Start times.** 248 sweeps in three of HEKA's demonstration files hold no clock time. They are given the time of the
+  PatchMaster series they are in, and the file says so. HEKA's notes give two recipes for the clock, 6 h 28 min 16 s apart; the one
+  used fits the recordings where it could be tested ([which, and why](status.md#when-each-sweep-began)).
 - **Amplifier settings in NWB's fields** (gain, capacitance and series-resistance compensation, bias current).
   Decoded from HEKA's published layouts. Where a meaning is the tool's assumption, the file says so beside the value;
-  the bridge balance in current clamp is one ([what it rests on](status.md#the-bridge-balance-is-an-assumption)). In the recordings of March 2020, 890 current-clamp series store a bridge
-  that is not 0 (4.0 to 13.9 megohms), 95 percent of the series resistance stored beside it in every one looked at, and
-  the experimenter, who is the tool's author, remembers 95 percent as the bridge setting; there is no written note. So the
-  reading is consistent on one rig (EPC 10, PatchMaster v2x90.1) and is not checked on another amplifier or version.
-  Another converter, x-to-nwb, writes the whole series resistance there, whether or not compensation is on.
+  the bridge balance in current clamp is one ([what it rests on](status.md#the-bridge-balance-is-an-assumption)).
 - **Time zone.** Recordings store a clock time with no zone. The person converting must give one; the file records
   what they gave. A wrong answer gives wrong absolute times and leaves the round trip untouched.
 - **Which stimulus goes with which response.** Written only as the person converting states it. Not checked against
@@ -195,13 +213,13 @@ convenience, which is the tool's reading of the file and can be wrong:
 - **Command waveforms** for ABF: made from the protocol's table for step protocols only; said in the file to be made,
   not recorded.
 
-The original values behind each of these are in the NWB file as stored, so a reader who disagrees has what they need.
+Where the original stores a value behind one of these, the NWB file keeps it as stored, so a reader who disagrees has what they need.
 
 ## Not yet done
 
 - **PatchMaster Next 1.6 and later.** HEKA changed the file layout at 1.6 and has published no description of it
-  that we found; the open reader pyHEKA has its own. No public file was found (2026-12-18). The tool refuses such a file by
-  name; it does not read it.
+  that we found; the open reader pyHEKA has its own. No public file was found (2026-12-18). The tool recognizes
+  such a file from the version inside it and refuses it.
 - PatchMaster Next 1.1 to 1.4: not run.
 - A PatchMaster file cut short is refused, not converted.
 - PatchMaster's stimulus as NWB stimulus series: it is kept, undecoded.

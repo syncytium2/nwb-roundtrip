@@ -3,6 +3,9 @@
 The short form is in the [README](../README.md#what-is-and-is-not-done). How each check was run is in
 [validation.md](validation.md). "Not public" means a reader cannot repeat it.
 
+It is written for someone who knows PatchMaster or Clampex, and uses those programs' names for things. An **NWB series** here is
+one trace of one sweep. A **PatchMaster series** is a group of sweeps.
+
 ## PatchMaster: one `.dat` holding samples and trees
 
 The round trip works.
@@ -10,20 +13,30 @@ The round trip works.
 | Run on | Result |
 |---|---|
 | Public files, two of them from PatchMaster Next ([sources and hashes](demonstration-public-patchmaster.md)) | 6 of 6 identical |
-| Recordings three groups published on Zenodo, 1.53 GB ([sources and hashes](demonstration-zenodo-patchmaster.md)) | 24 of 26 identical; 2 refused, because their `.pul` was not published with them |
+| Recordings two other laboratories published on Zenodo, 1.65 GB; the first two of its three records are from one laboratory ([sources and hashes](demonstration-zenodo-patchmaster.md)) | 24 of 26 identical; 2 refused, because their `.pul` was not published with them |
 | Twelve recordings of March 2020, voltage and current clamp, version 0.6.0 ([hashes](demonstration-pna-2020.md)); not public | 12 of 12 identical, valid, and rebuilt by the script each file carries |
 | Bundled recordings found on one lab computer, v2x73 of 2013 to v2x91 of 2021, version 0.1.1; 4.0 GB, 151,529 NWB series; not public. They may include the twelve | 166 of 166 identical |
 | The simulated recording, in the repository | identical |
 
-- **Refused:** a file cut short, because its trees are at its end; PatchMaster Next 1.6 and later, by name.
+- **Refused:** a file cut short, because its trees are at its end; PatchMaster Next 1.6 and later, recognized from the version inside the file.
 - **Only on made-up bytes:** big-endian files, and traces whose samples are interleaved.
 - **Not tried:** files over about 2 GB; PatchMaster Next 1.1 to 1.4.
 
 ### Samples in SI units
 
-A series' `conversion` is the scale PatchMaster stores with the trace. Our tests hold it to values worked out by hand, for
-voltage clamp, current clamp, and 16-bit, 32-bit integer and 32-bit float samples. **No other reader's numbers have been
-compared.**
+An NWB series' `conversion` is the scale PatchMaster stores with the trace.
+
+- **Compared with PatchMaster's own limits** (`tools/scale_check.py`). PatchMaster stores the smallest and largest value of each
+  trace. Of the 6,796 traces in the 30 public files, 6,707 have those limits in the NWB file to one part in a thousand, 48 have
+  none stored, and 41 differ: all 38 of `Evoked_APs.dat` and 3 of `Nov2317A.dat`. We do not know why those differ.
+- **Our own tests** put scales and samples of our choosing into the simulated recording (voltage clamp, current clamp, and 16-bit,
+  32-bit integer and 32-bit float samples). They test the arithmetic, not what the scale means in a real recording.
+- **No other reader's numbers have been compared.** Public readers exist (pyHEKA and others) and have not been run.
+
+**Leak subtraction.** PatchMaster stores a trace recorded with leak pulses already leak-subtracted, and keeps the leak responses as
+traces of their own: 542 of each in four of the public files. Every converted file says which are which: a leak response in
+the series' `description`, a subtracted trace in its `comments` (`leakTraces_subtractedByPatchMaster`). Do not subtract
+the leak again. The same comments give the number of sweeps averaged, when it is more than one.
 
 PatchMaster also stores a **zero offset** for some traces (977 of the 1,993 in the six files of HEKA, Modified-EFEL and pyHEKA).
 It is in the series' `comments` as `zeroData_not_applied` and is not subtracted; the NWB file's notes say so. PatchMaster
@@ -31,10 +44,16 @@ subtracts it on its screen and in its exports when "Subtract Zero Offset" is on,
 
 ### When each sweep began
 
-A series' start is its sweep's time, plus the start of its time axis.
+An NWB series' start is its sweep's time, plus the start of its time axis.
+
+- **Two recipes.** HEKA's notes give one for the Mac and one for Windows, 6 h 28 min 16 s apart. The Windows one is used, and code
+  that follows the other (Igor procedures, for example) gives earlier times. What supports it: in three recordings that are not
+  public the last sweep ends minutes before the file was last written; and in twelve of the public ones the rig's clock had been
+  reset to the start of 2006, and this recipe puts all twelve on January 1, from 01:36, where the other puts eleven of them on
+  December 31, 2005, before the reset. Lengths of time between sweeps are the same by both.
 
 - **A sweep with no clock time.** 248 sweeps in three of HEKA's demonstration files hold a fraction of a second where the
-  time should be. They are given the time of the series they are in, so the sweeps of such a series share one start. `verify`,
+  time should be. They are given the time of the PatchMaster series they are in, so the sweeps of such a series share one start. `verify`,
   `convert`, the series' `comments` and the file's notes say so.
 - **A trace's own time offset** (94 traces in three of the public files, half a sample each) is in the series' `comments` and
   is not added.
@@ -48,13 +67,15 @@ notes give the same offsets; [a copy of both](https://github.com/swharden/HEKA-F
 |---|---|
 | NWB's own fields, voltage clamp | `gain`; `capacitance_slow` and `whole_cell_capacitance_comp`, both PatchMaster's C-slow ([why](adr/2026-12-18-8ae1-patchmaster-s-c-slow-is-written-as-nwb-s-capacitance-slow.md)); `whole_cell_series_resistance_comp`; `resistance_comp_correction`; `capacitance_fast`, the sum of the two stored C-fast amplitudes ([why](adr/2026-12-17-2b7b-nwb-s-capacitance-fast-is-the-sum-of-patchmaster-s-two-c-fas.md)) |
 | NWB's own fields, current clamp | `bias_current`; `capacitance_compensation`, the same C-fast sum ([why](adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md)); `bridge_balance`, below |
-| The extension's fields | junction potential, pipette offset and filter bandwidth; in voltage clamp also the holding potential, the two C-fast amplitudes and their time constant |
+| The extension's fields | junction potential and pipette offset; in voltage clamp also the filter bandwidth, the holding potential, the two C-fast amplitudes and their time constant |
 | Each series' `comments` (JSON, under `amplifier`) | all of these, compensation on or off, the serial number, and every other stored field under HEKA's name |
 
-- A compensation that is switched off is written as 0, not as its dial's value.
-- **Checked** with pynwb on two real recordings: two amplifiers in voltage clamp (EPC 10 USB, v2x90.3), and voltage and
+- Series-resistance compensation, the bridge and C-slow are written as 0 when switched off, not as the dial's value. The C-fast
+  of current clamp, and the series resistance that goes with C-slow, are left out then.
+- **Read back** with pynwb, which shows that they were written and not that they are right, on two real recordings: two amplifiers in voltage clamp (EPC 10 USB, v2x90.3), and voltage and
   current clamp in one file (v2x91).
-- **Only on made-up bytes:** series-resistance compensation switched on in voltage clamp.
+- **Series-resistance compensation switched on in voltage clamp** is in 28 series of the public `FMN_DemoData.dat`, written as
+  61.1 percent. Nobody has compared it with a setting known to be true.
 - **Not written:** `resistance_comp_bandwidth`, `resistance_comp_prediction` and a current-clamp `gain`. HEKA's notes define
   no stored value with that meaning.
 - **A liquid junction potential that is not 0 may already have been corrected for** while recording (HEKA's manual, on LJ and
@@ -66,16 +87,21 @@ notes give the same offsets; [a copy of both](https://github.com/swharden/HEKA-F
 assumed. What it rests on:
 
 - In current clamp "series resistance compensation will act as a bridge compensation"
-  ([PatchMaster Next manual](https://www.heka.com/downloads/software/manual/m_PM_Next.pdf), section 4.14; the
+  ([PatchMaster Next manual](https://www.heka.com/downloads/software/manual/m_PM_Next.pdf), section 4.3, page 58; the
   [EPC 10 manual](https://www.heka.com/downloads/hardware/manual/m_epc10.pdf) says the same).
 - The trace's value of that name is the "Compensated Series resistance value" (the same PatchMaster Next manual). HEKA's
   format notes name the amplifier's field and do not define it.
-- In the twelve recordings of March 2020 it is 95 percent of the stored series resistance. The experimenter, who is the tool's
+- In voltage-clamp recordings with the compensation on (86 traces, two settings, not public) it is the fraction compensated times
+  the series resistance.
+- In the twelve recordings of March 2020, 890 of 910 current-clamp series store a value that is not 0 (4.0 to 13.9 megohms). In
+  those we looked at, whose number was not recorded, it is 95 percent of the stored series resistance. The experimenter, who is the tool's
   author, remembers 95 percent as the setting. There is no written note.
 
 Another converter, [x-to-nwb](https://github.com/byte-physics/x-to-nwb), writes the whole series resistance, 1 / `sGSeries`,
-whether or not compensation is on, so its number differs (by 5 percent here). Not checked on another amplifier or
-PatchMaster version. [The decision](adr/2026-12-18-49a8-in-current-clamp-patchmaster-s-srsvalue-is-written-as-nwb-s.md).
+whether or not compensation is on, so its number differs (by 5 percent here). 
+The only public evidence is `FMN_DemoData.dat` (PatchMaster Next 1.5.0, another amplifier): its 84 current-clamp series with the
+bridge on all hold one value, 3.46 megohms, which is the fraction times the series resistance the amplifier stored. What was
+set there is not known. [The decision](adr/2026-12-18-49a8-in-current-clamp-patchmaster-s-srsvalue-is-written-as-nwb-s.md).
 
 ### The stimulus
 
@@ -109,8 +135,9 @@ bytes, and `convert` and `verify` say so.
 | Sweep starts | From the file's synch array. The 1,783 sweeps of the 70 files that have one agree with Neo. The other 13 do not say when sweeps began; 4 of them have more than one sweep, which are placed end to end and say so |
 | Which clamp | Stated only where the amplifier reported its mode to Clampex ("telegraphed" it). Otherwise `PatchClampSeries`, or `TimeSeries` for a channel in neither amperes nor volts |
 | ABF 1 before 1.6 | 4 files, identical. A telegraphed gain is not read: its place in the short header is not confirmed. Each file says so |
-| Tags | An `AnnotationSeries`. The 31 tags in 10 files agree with pyABF's, but for one ABF 1 file with four channels, where pyABF's time is half of what the header's time unit gives |
-| Stimulus file; telegraphed capacitance as NWB fields | Not done. Kept as bytes; telegraph values are in each series' `comments` |
+| Tags | An `AnnotationSeries`. The 31 tags in 10 files agree with pyABF's, but for one ABF 1 file with four channels, where pyABF's time is half of what the header's time unit gives; the header's is written. Neo's times were not used: in at least one file they lie past the end of the recording |
+| Amplifier settings | The low-pass filter, as `lowpass_filter_bandwidth`, where the amplifier reported it. The reported gain is in the scale and the `comments`, not in NWB's `gain` |
+| Stimulus file; telegraphed capacitance as NWB fields | Not done. Kept as bytes; the other telegraph values are in each series' `comments` |
 
 ### The command
 
@@ -121,12 +148,15 @@ otherwise the reason is given.
 
 - On the 83 files the 1,341 command series made agree with pyABF's, whose rules for steps are the ones used here. For the 67
   from ABF 1 files only the epochs are compared.
+- Neo makes the commands of ABF 2 files with its own code. Of those 1,274, 1,260 are the same at every sample. The other 14
+  (`DM1_0000.abf`, `DM1_0001.abf`) differ outside the epochs only, where the output is set to stay at its last level, a setting
+  Neo does not read.
 - On three voltage-clamp files the recorded current jumps 2 to 3 samples after each step.
 - **Not checked** against Clampex. **Not made:** ramps and trains.
 
 ### Which stimulus drove which response
 
-Written only as the person converting states it, with NeuroConv's names, into NWB's `IntracellularRecordingsTable`. Checked
+Written only as the person converting states it, with NeuroConv's names, into NWB's `IntracellularRecordingsTable`. Read back
 with pynwb on three of pyABF's files. **Not checked** against a pairing known to be true from a rig, or against a file
 NeuroConv made. The tables above the recordings table (simultaneous, sequential ...) are not written.
 
@@ -134,7 +164,7 @@ NeuroConv made. The tables above the recordings table (simultaneous, sequential 
 
 | Validator | Run on | Found |
 |---|---|---|
-| `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0), the extension's schema included | the simulated recording, real PatchMaster recordings, one ABF 1 and one ABF 2 file | no errors |
+| `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0), the extension's schema included | the simulated recording, the 30 public PatchMaster recordings that convert, one ABF 1 and one ABF 2 file | no errors |
 | Plain pynwb, nothing installed | one real PatchMaster recording, one ABF 2 file | the extension's types open and its fields read back |
 | NWB Inspector 0.7.2 | the simulated recording, one ABF 1 file | one critical finding: no `Subject`. One best-practice violation: no `cell_id`. Suggestions: experimenter, institution and the like. No recording holds these |
 | `dandi validate` (dandi 0.82.0), outside a Dandiset | the simulated recording, one ABF 2 file (version 0.2.0); one real PatchMaster recording with subject and cell ID given (0.3.0) | no `Subject` and no `cell_id`; with them given, only "not inside a Dandiset" |
@@ -147,7 +177,7 @@ The page runs the same converter, in a Web Worker on the visitor's computer, and
 | Browser | Recordings | Result |
 |---|---|---|
 | Headless Chromium (`scripts/site-check.mjs`) | the simulated one; six public PatchMaster files and two public ABF 2 files, 0.1 to 12.7 MB | identical; no console error, no request elsewhere |
-| Firefox 162 and Safari 26.6, once by hand, version 0.6.2 or later | the simulated one only | identical |
+| Firefox 162 and Safari 26.6, once by hand, the version was not recorded; it was 0.6.2 or later | the simulated one only | identical |
 
 ## Python wrapper
 

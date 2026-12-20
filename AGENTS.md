@@ -105,6 +105,10 @@ version changes. Only public and simulated files go in it; never a recording of 
 - `~/.venvs/nwb/bin/python tools/recipe_check.py FILE.nwb ORIGINAL ...`: each file rebuilt by the script it carries
   (`/general/original_file/how_to_rebuild`, which is `spec/rebuild.py` and the steps in words), run alone in an empty
   folder. Change `spec/rebuild.py` and the words in `howToRebuild` (`src/nwb.ts`) whenever the layout changes.
+- `~/.venvs/nwb/bin/python tools/scale_check.py FILE.nwb ORIGINAL.dat ...`: PatchMaster samples against the smallest and largest
+  value PatchMaster stored for each trace. Run it on the public recordings (`docs/demonstration-zenodo-patchmaster.md`,
+  `docs/demonstration-public-patchmaster.md`) after any change to how samples or their scale are written; the counts are in
+  `docs/status.md`.
 - `~/.venvs/nwb/bin/python tools/restore_check.py FILE.nwb [ORIGINAL]`: the independent check. For a recording of
   several files ORIGINAL is the `.dat`; the parts are compared with the files beside it.
 - A PatchMaster recording left as separate files: `convert`, `describe` and `verify` take its `.dat` and find the parts

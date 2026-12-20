@@ -25,6 +25,9 @@ import { exportAbf, type ExportChoices } from "./exportAbf.ts";
 import { readIcephys } from "./nwbRead.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
 
+/** How a report names a format. */
+const FORMAT_NAMES: Record<string, string> = { abf1: "ABF 1", abf2: "ABF 2", "patchmaster-bundle": "PatchMaster, one `.dat`", "patchmaster-unbundled": "PatchMaster, separate files" };
+
 const args = process.argv.slice(2);
 const flag = (name: string) => {
   const i = args.indexOf(name);
@@ -393,7 +396,7 @@ if (command === "export") {
       if (!same) failed++;
       console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
       for (const a of r.remarks) console.log(`      as it is: ${a}`);
-      row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` |`;
+      row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} | ${FORMAT_NAMES[r.format] ?? r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` |`;
     } catch (e) {
       failed++;
       console.log(`FAIL  ${file}: ${(e as Error).message}`);
@@ -415,13 +418,13 @@ if (command === "export") {
       "For each file: it was converted to NWB and the NWB file closed; the original was then rebuilt from the NWB file alone",
       "and written to disk; the SHA-256 of the rebuilt file was compared with the SHA-256 of the original. \"Identical\" means",
       "the two are equal, so the files are the same byte for byte. \"In series\" is the share of the original's bytes that are",
-      "samples of an NWB series any NWB reader sees; the rest (headers and the like) is carried verbatim.",
+      "samples of an NWB series; the rest (headers and the like) is carried verbatim.",
       "",
       `To repeat it on the same files or your own: \`node src/cli.ts verify FILE... --report REPORT.md\`. To check a converted file`,
       "without this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py and numpy, then",
       "opens the NWB file with pynwb.",
       "",
-      "| File | Rebuilt from the NWB file | Format | Bytes | Series | In series | SHA-256 of the original |",
+      "| File | Rebuilt from the NWB file | Format | Bytes | NWB series | In series | SHA-256 of the original |",
       "|---|---|---|---|---|---|---|",
       ...rows, "",
     ].join("\n"));

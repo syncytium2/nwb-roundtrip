@@ -131,7 +131,9 @@ function readNwb(path: string, first: string | undefined): { tree: Panels["nwb"]
     const acq = group("acquisition");
     if (acq) {
       const names = keys(acq);
-      tree.push({ path: "/acquisition", what: `${names.length} series of recorded samples, stored as the original stored them` });
+      const typeOf = (n: string) => String((f.get(`acquisition/${n}`) as H5Group).attrs.neurodata_type?.value);
+      const tags = names.filter((n) => typeOf(n) === "AnnotationSeries");
+      tree.push({ path: "/acquisition", what: `${names.length - tags.length} series of recorded samples, stored as the original stored them${tags.length ? ", and the tags the experimenter typed" : ""}` });
       for (const n of names.slice(0, 3)) {
         const d = f.get(`acquisition/${n}/data`) as H5Dataset | null;
         const type = (f.get(`acquisition/${n}`) as H5Group).attrs.neurodata_type?.value;

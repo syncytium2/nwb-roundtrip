@@ -23,7 +23,7 @@ Each SHA-256 is of the file as downloaded, and equals the one DANDI records for 
 
 Whose data they are, as DANDI lists them (2026-12-19):
 
-| Dandiset | Title | First contributor | Latest published version | License |
+| Dandiset | Title | First author in DANDI's citation | Latest published version | License |
 |---|---|---|---|---|
 | 000008 | Phenotypic variation within and across transcriptomic cell types in mouse motor cortex | Scala, Federico and others | [10.48324/dandi.000008/0.211014.0809](https://doi.org/10.48324/dandi.000008/0.211014.0809) | CC-BY-4.0 |
 | 000025 | Example intracellular ephys data from LNMC & BBP | Soltuzu, Liviu | draft, which can change | CC-BY-4.0 |
@@ -40,6 +40,7 @@ Whose data they are, as DANDI lists them (2026-12-19):
 ## To repeat it
 
 Save each file under its dandiset's number (`000008.nwb`), then give the answers below. They are the ones used in the test.
+All eleven files pass `pynwb-validate` (pynwb 4.2.0).
 The answers about units are ours, from the size of the numbers; they are not stated by the datasets' authors.
 
 ```
@@ -62,9 +63,7 @@ right (the words in quotes are printed by the question); `--samples` chooses int
 the samples; `--short-sweeps keep` keeps sweeps that were stopped early; `--link-by-name` accepts that a stimulus and a
 recording belong together because their names match. Without an answer the program prints the question and writes nothing.
 
-000008, 000934 and 001750 were run again with `--samples floats`: each agrees, and no sample changes by more than one part in a
-million. 002134 is refused: it holds no patch-clamp
-series. Then, for each:
+To check one of the ten exported:
 
 ```
 PYTHONPATH=../pyABF/src python tools/export_check.py 000008.nwb out-000008/*.abf
@@ -72,3 +71,7 @@ PYTHONPATH=../pyABF/src python tools/export_check.py 000008.nwb out-000008/*.abf
 
 Give it every ABF made from the file: it counts the NWB file's patch-clamp series itself, and fails if one is in no ABF and not
 said to be left out. It prints how many sweep starts it could compare and the largest change to a sample.
+
+What came back: all ten agree. 000008, 000934 and 001750 were run again with `--samples floats`: each agrees, and no sample changes by more than one part in a
+million. 002134 is refused: it holds no patch-clamp
+series.

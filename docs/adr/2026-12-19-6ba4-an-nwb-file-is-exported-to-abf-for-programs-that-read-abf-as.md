@@ -67,3 +67,5 @@ has to be made from what they say. One file from each of eleven DANDI dandisets 
 - 2026-12-19, version 0.7.1. A series is taken by what its type is made from, as the schema in the file defines it, so this
   tool's own types and any lab's are exported. `PatchClampSeries`, which does not say which clamp, is exported too. The check
   lists the series with pynwb, so that it does not share the exporter's rule.
+- 2026-12-19, version 0.7.1. `tools/export_check.py` also holds each pair of a stimulus and a recording to NWB's
+  IntracellularRecordingsTable, or to their starts, and says how many rest on names alone.

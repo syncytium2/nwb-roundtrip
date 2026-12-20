@@ -120,6 +120,21 @@ describe("PatchMaster samples in SI units, on recordings altered by hand", () =>
     expect((await (async () => datSeries(await planDat(file), file))()).notes!.join(" ")).toMatch(/zero offset for 1 of the 2 traces.*not subtracted/);
   });
 
+  it("a leak response says that it is one, and a leak-subtracted trace says so", async () => {
+    // TrAverageCount at 52, TrLeakTraces at 60, TrDataKind at 64: bit 1 IsLeak
+    const main = await altered((v, at) => { v.setInt32(at + 60, 4, true); v.setInt32(at + 52, 8, true); });
+    const p = datSeries(await planDat(main), main);
+    expect(p.series[0].comments).toMatchObject({ leakTraces_subtractedByPatchMaster: 4, averageCount: 8 });
+    expect(p.series[0].description).not.toMatch(/leak/i);
+    expect(p.series[1].comments).not.toHaveProperty("leakTraces_subtractedByPatchMaster");
+    expect(p.notes!.join(" ")).toMatch(/1 of the 2 traces were leak-subtracted by PatchMaster.*Do not subtract the leak again/);
+    const leak = await altered((v, at) => { v.setUint16(at + 64, v.getUint16(at + 64, true) | 2, true); v.setInt32(at + 60, 4, true); });
+    const q = datSeries(await planDat(leak), leak);
+    expect(q.series[0].description).toMatch(/A leak response/);
+    expect(q.series[0].comments).not.toHaveProperty("leakTraces_subtractedByPatchMaster");
+    expect(datSeries(await planDat(new Uint8Array(readFileSync(FIXTURE))), new Uint8Array(readFileSync(FIXTURE))).notes!.join(" ")).not.toMatch(/leak/i);
+  });
+
   it("32-bit floats and 32-bit integers are scaled by the same rule", async () => {
     const real = await altered((v, at) => { v.setUint8(at + 70, 2); v.setInt32(at + 44, 30000, true); v.setFloat64(at + 72, 1e-9, true); for (let i = 0; i < 30000; i++) v.setFloat32(256 + 4 * i, [1.5, -0.25, 40][i % 3], true); });
     const a = await samplesOf(real, "real32", 3);

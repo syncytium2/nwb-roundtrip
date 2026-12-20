@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-14 -10 748 234" width="748" height="234" role="img" aria-labelledby="map-t">
+  <title id="map-t">The simulated recording: 240,000 bytes of samples go to /acquisition and 8,376 other bytes to /general/original_file/residual; segments and residual_runs say where each goes back, and the rebuilt file has the same SHA-256.</title>
+  <style>text{fill:#1d2733;font:12px system-ui,sans-serif}.path{font-family:ui-monospace,Consolas,monospace}.s{fill:#2f7fc1}.o{fill:#8a929c}.box{fill:#fff;stroke-width:1.5}.s-edge{stroke:#2f7fc1}.o-edge{stroke:#8a929c}.go,.thin{stroke:#5c6773;stroke-width:1.3;fill:none;marker-end:url(#tip)}.tip{fill:#5c6773}</style>
+  <rect x="-14" y="-10" width="748" height="234" rx="8" fill="#f6f8fa"/>
+  <defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="tip"/></marker></defs>
+  <text x="0" y="14">The original, 248,376 bytes</text>
+  <rect x="0" y="22" width="14" height="22" class="o"/><rect x="14" y="22" width="640" height="22" class="s"/><rect x="654" y="22" width="66" height="22" class="o"/>
+  <path d="M250 44V78" class="go"/><path d="M687 44V78" class="go"/><path d="M7 44V62H590V78" class="thin"/>
+  <rect x="60" y="80" width="380" height="50" rx="5" class="box s-edge"/><text x="72" y="101" class="path">/acquisition</text><text x="72" y="119">240,000 bytes of samples, as ordinary NWB series</text>
+  <rect x="460" y="80" width="260" height="50" rx="5" class="box o-edge"/><text x="472" y="101" class="path">/general/original_file/residual</text><text x="472" y="119">8,376 other bytes, verbatim</text>
+  <path d="M250 130V164" class="go"/><path d="M687 130V164" class="go"/><text x="258" y="151">put back where <tspan class="path">segments</tspan> says</text><text x="679" y="151" text-anchor="end">where <tspan class="path">residual_runs</tspan> says</text>
+  <rect x="0" y="166" width="14" height="22" class="o"/><rect x="14" y="166" width="640" height="22" class="s"/><rect x="654" y="166" width="66" height="22" class="o"/>
+  <text x="0" y="206">The rebuilt file, 248,376 bytes: the same SHA-256</text>
+</svg>

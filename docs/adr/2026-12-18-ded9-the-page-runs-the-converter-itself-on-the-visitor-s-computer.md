@@ -57,3 +57,5 @@ inside the JavaScript, so nothing has to be fetched from elsewhere.
 
 - 2026-12-19. The opening says "Proposed and not accepted": that was so when it was written. Tony DeFazio accepted it on
   2026-12-19, as the status says.
+- 2026-12-19. Real recordings have since been converted in the page, in headless Chromium: six public PatchMaster files and two
+  public ABF files, all identical.

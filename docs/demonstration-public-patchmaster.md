@@ -2,6 +2,8 @@
 
 nwb-roundtrip 0.7.1, Node v25.9.0, 2026-12-19. **6 of 6 identical after the round trip** (23.1 MB in all).
 
+Laboratories' published recordings are in [demonstration-zenodo-patchmaster.md](demonstration-zenodo-patchmaster.md).
+
 Six PatchMaster recordings anyone can download, two of them written by PatchMaster Next, HEKA's current program. They
 were found on 2026-12-18. None is in this repository: pyHEKA's is under AGPL-3.0, and we
 found no license for the others.
@@ -17,11 +19,14 @@ found no license for the others.
 
 HEKA's demo data zip also holds an `Evoked_APs.dat`. It is another recording (198,300 bytes), not the one in the table.
 
-The files from PatchMaster Next 1.0.0 and 1.5.0 read with the layout PatchMaster has from v2x90.3 on. Versions 1.1 to 1.4
-were not run. HEKA's support page speaks of a file format change for data of versions 1.3 to 1.5.2; its release notes for
-those versions describe none, and the 1.5.0 file comes back like the others.
+The files from PatchMaster Next 1.0.0 and 1.5.0 read with the layout PatchMaster has from v2x90.3 on, where HEKA
+[numbered its format 1000](https://www.heka.com/downloads/software/release_notes/rn_patchmaster_v2x9.html) "to make it compatible with PATCHMASTER NEXT". Versions 1.1 to 1.4
+were not run. HEKA's
+[support page](https://hbioheka.zendesk.com/hc/en-us/articles/11259827198867-PATCHMASTER) speaks of a file format change for data of
+versions 1.3 to 1.5.2; its release notes for 1.3, 1.4.1, 1.5.1 and 1.5.2 describe none, and the 1.5.0 file comes back like the others.
 
-**PatchMaster Next 1.6 and later writes another layout.** HEKA says of such data that they "can NOT be opened with
+**PatchMaster Next 1.6 and later writes another layout.** "To support large data files, the file format had to be changed
+slightly" ([release notes for 1.6.0](https://www.heka.com/downloads/software/release_notes/PMNext_1.6.0_ReleaseNotes.pdf)). HEKA says of such data that they "can NOT be opened with
 PATCHMASTER software" ([download page](https://www.heka.com/downloads/software/downloads_patchmaster_next.html)), and has
 published no description of the layout that we found. The open reader pyHEKA has its own definitions of it. No file of that
 kind has been found in public, so there is nothing to check a reader against, and this program refuses one by name instead of

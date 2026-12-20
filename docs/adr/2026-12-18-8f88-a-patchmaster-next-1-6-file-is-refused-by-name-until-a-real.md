@@ -39,3 +39,7 @@ The layout is added when a real Next 1.6 file is on hand, and it is called read 
   caught; none has been seen to say whether that can happen.
 - The rule against calling a kind of file lossless without a real file of that kind already forbade claiming Next 1.6.
   This makes the tool say so itself.
+
+## Amendments
+
+- 2026-12-19. Of PatchMaster Next 1.0 to 1.5, only files of 1.0.0 and 1.5.0 have been run. 1.1 to 1.4 have not.

@@ -113,11 +113,19 @@ const headingsClear = async (page) => {
   }
   await page.evaluate(() => scrollTo(0, 0));
 };
+/** No label of a trace runs out of its drawing, where it would lose a minus sign. */
+const labelsFit = async (page) => {
+  const out = await page.evaluate(() => [...document.querySelectorAll(".trace text")].filter((t) => { const a = t.getBoundingClientRect(), b = t.ownerSVGElement.getBoundingClientRect(); return a.left < b.left - 0.5 || a.right > b.right + 0.5; }).map((t) => t.textContent));
+  if (out.length) throw new Error(`labels run out of their trace: ${out.join(", ")}`);
+};
 try {
   await visit("dark", { width: 1440, height: 1000 }, async (page) => {
     if ((await theme(page)) !== "dark") throw new Error("a first visit is not dark");
     await identical(page);
     await headingsClear(page);
+    for (const width of [701, 768, 1024, 1280, 1420, 1421]) { await page.setViewportSize({ width, height: 1000 }); await headingsClear(page); }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await labelsFit(page);
   });
   await visit("chosen", { width: 1440, height: 1000 }, async (page) => {
     await identical(page);
@@ -151,6 +159,7 @@ try {
       await form.locator("button").click();
       await page.locator("#flow-status", { hasText: "Done" }).waitFor({ timeout: 120000 });
       await identical(page);
+      await labelsFit(page);
       console.log(`in the page: ${basename(recording)} identical, SHA-256 ${await page.locator("#p-rebuilt .hash").last().innerText()}`);
     });
   }

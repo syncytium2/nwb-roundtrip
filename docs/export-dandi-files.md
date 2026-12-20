@@ -2,7 +2,8 @@
 
 One NWB file from each of eleven public DANDI dandisets, downloaded on 2026-12-19. The results are in the
 [README](../README.md), under "NWB to ABF". Each was chosen by its size, not for its
-content: of the first 400 files the dandiset listed, in order of size, the one a quarter of the way up. The files are not in this repository.
+content: we took the first 400 files the dandiset lists,
+sorted them by size, and chose the one a quarter of the way up from the smallest. The files are not in this repository.
 
 | Dandiset | File | Bytes | SHA-256 |
 |---|---|---|---|
@@ -61,7 +62,8 @@ right (the words in quotes are printed by the question); `--samples` chooses int
 the samples; `--short-sweeps keep` keeps sweeps that were stopped early; `--link-by-name` accepts that a stimulus and a
 recording belong together because their names match. Without an answer the program prints the question and writes nothing.
 
-000008, 000934 and 001750 were run again with `--samples floats`. 002134 is refused: it holds no patch-clamp
+000008, 000934 and 001750 were run again with `--samples floats`: each agrees, and no sample changes by more than one part in a
+million. 002134 is refused: it holds no patch-clamp
 series. Then, for each:
 
 ```

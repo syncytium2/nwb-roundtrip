@@ -60,3 +60,7 @@ Nothing is decided here for ABF: no bridge field has been found in either ABF ve
   2020: "yes". He made those recordings. This is his memory of the setting, not a note written at the time. The
   reading is confirmed on one rig (EPC 10, PatchMaster v2x90.1). From version 0.6.1 the sentence in each file says
   so, and still says that HEKA does not state it and that no other amplifier or PatchMaster version has been checked.
+- 2026-12-19. "Confirmed on one rig", above, says too much: the setting is remembered and there is no written note. The words in
+  the NWB file are now "Consistent on one rig". HEKA's PatchMaster manual (June 2023) defines the trace's Rs-value as
+  "Compensated Series resistance value", which supports the reading; that the amplifier's field of the same name means the same
+  is still inferred.

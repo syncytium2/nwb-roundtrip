@@ -37,13 +37,13 @@ commit. An accepted record is not edited afterward, only amended. Cite one by a 
 `spec/ndx-roundtrip.*.yaml` (JSON, which is YAML) is the one definition: the converter stores it in every file, and
 `test/extension.test.ts` fails if the converter writes a field it does not define. Change a field there first, and
 raise the namespace's version. A file written under an earlier version must still rebuild:
-`fixtures/simulated-lp.ext-0.1.0.nwb` (the simulated fixture converted by 0.2.1) is the test's file for that; add one
+`fixtures/simulated-lp.ext-0.1.0.nwb` (the simulated fixture converted by 0.2.1) and `fixtures/simulated-lp.ext-0.2.0.nwb` are the test's files for that; add one
 when the layout of `/general/original_file` changes again. `schema/core-cache.json` is NWB's own schema as pynwb caches it
 (`~/.venvs/nwb/bin/python -I tools/dump_core_specs.py schema/core-cache.json` remakes it; the NWB version written is the one in it).
 
 ## PatchMaster Next
 
-PatchMaster Next 1.0 to 1.5 writes PatchMaster's layout and is read (`docs/demonstration-public-patchmaster.md`). Next 1.6
+PatchMaster Next 1.0.0 and 1.5.0 write PatchMaster's layout, were run and are read; 1.1 to 1.4 were not run (`docs/demonstration-public-patchmaster.md`). Next 1.6
 and later writes another, which HEKA has not described and of which no public file was found (2026-12-18): `newerLayout`
 in `src/heka.ts` refuses it by name. Do not read such a file from another reader's description alone: get a real file,
 then make it round-trip.
@@ -84,8 +84,7 @@ version changes. Only public and simulated files go in it; never a recording of 
   recording (one has been run), one with several traces or interleaved samples, and saying in the NWB file what the
   `.pgf` says of the series that was lost. Never bring in a repair: it adds a start time and settings no file holds.
 - ABF: ramps and trains as command waveforms, once a file's command is known from Clampex itself (the decision and
-  its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); a real file from
-  a lab; a paired file compared with one NeuroConv made from the same recording.
+  its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); a paired file compared with one NeuroConv made from the same recording.
 - PatchMaster: the stimulus tree as NWB stimulus series.
 
 ## Commands

@@ -1,30 +1,28 @@
 # nwb-roundtrip
 
-Lossless conversion of patch-clamp recordings to [NWB](https://www.nwb.org). Lossless has one meaning here:
+A patch-clamp recording shared as [NWB](https://www.nwb.org) can be valid and still have lost what says how to read it: the
+scale of the numbers, when each sweep began, what the amplifier was set to. nwb-roundtrip converts PatchMaster and Axon
+recordings to NWB and puts the whole original inside, so that anyone can rebuild it. The conversion is lossless, which has
+one meaning here:
 
 > Convert a recording to NWB, convert the NWB file back, and the new file is byte for byte the original.
 
 The page: https://nwb-roundtrip.tonydefazio.com
 
-The NWB file records the original's SHA-256, and `convert` rebuilds the original from the file it has just written
-and compares before it reports success. A conversion that cannot be reversed exactly is an error, not a warning.
+The NWB file records the original's SHA-256 (a fingerprint of its bytes: equal fingerprints mean equal files), and `convert`
+rebuilds the original from the file it has just written and compares before it reports success. A conversion that cannot be
+reversed exactly is an error, not a warning.
 
 **State, 2026-12-19: version 0.7.1, public and early. No one outside the project has reviewed it yet; a reviewer can
-start at [docs/review.md](docs/review.md).** PatchMaster recordings (`.dat`, and the
-separate files a crash leaves) and Axon `.abf` files (ABF 1 and ABF 2) round-trip. See "What is and is not done"
-below before relying on it.
-
-**ABF command waveforms are made for step protocols only.** For a ramp, a pulse train or any other kind of epoch, the NWB
-file holds the protocol's table as stored and no waveform, and `scan` and `convert` say why. The round trip is
-unaffected ([the decision](docs/adr/2026-12-18-595f-a-batch-is-scanned-first-and-nothing-is-converted-until-ever.md)).
+start at [docs/review.md](docs/review.md).** See [what is and is not done](#what-is-and-is-not-done) before relying on it: above all,
+PatchMaster samples have not been compared with another program's numbers.
 
 ## Why
 
-A file can be valid NWB, pass every validator, and still have lost what a second lab needs to validate and replicate: the
-scale that turns stored numbers into amperes, when each sweep began, what the amplifier was set to. The validators check
-the form of the file, not whether the recording survived the conversion. We opened one file from each of eleven DANDI
-dandisets on 2026-12-19: three state a unit their numbers cannot be in, and in six the sweeps' start times are missing,
-all the same, or closer together than the sweeps are long ([which](#nwb-to-abf-for-programs-that-read-abf)).
+Validators check the form of an NWB file, not whether the recording survived the conversion. We opened one file from each of
+eleven DANDI dandisets on 2026-12-19. Three state a unit their numbers cannot be in. In six no sweep's start time can be used
+as given: they are missing, all the same, or closer together than the sweeps are long. In two more, some sweeps overlap
+([which](#nwb-to-abf-for-programs-that-read-abf)).
 
 This tool takes the position that **nothing the acquisition program wrote may be lost**, whether or not anyone has a use
 for it yet.
@@ -35,17 +33,19 @@ the original itself, rebuilt and compared.
 
 ## What it is for: sharing data as NIH asks
 
-NIH's [Final Policy for Data Management and Sharing](https://grants.nih.gov/grants/guide/notice-files/NOT-OD-21-013.html)
+The US National Institutes of Health (NIH) asks for this, and the need is the same wherever raw recordings are shared. Its
+[Final Policy for Data Management and Sharing](https://grants.nih.gov/grants/guide/notice-files/NOT-OD-21-013.html)
 (NOT-OD-21-013, in effect since January 25, 2023) requires a Data Management and Sharing Plan and compliance with the
 plan as approved. It defines scientific data as "the recorded factual material commonly accepted in the scientific
 community as of sufficient quality to validate and replicate research findings", and it "strongly encourages the use
-of established repositories to the extent possible" for preserving and sharing them. For patch-clamp recordings the repository is in practice DANDI, which takes NWB.
+of established repositories to the extent possible" for preserving and sharing them. For patch-clamp recordings the repository is in practice DANDI,
+which takes NWB.
 
 The NWB file you deposit is ordinary NWB, and it also holds the whole file you converted: anyone can rebuild that file,
 byte for byte, and compare its SHA-256 with the one recorded, following instructions the NWB file itself carries. That the
 file you converted is the one the rig wrote is for you to vouch for; the tool cannot show it.
 
-What it does not do: it does not make a plan compliant. That is between you and your institute. And it does not
+The tool does not make a plan compliant. That is between you and your institute. And it does not
 supply what a recording does not hold (the subject, the cell, the time zone): you give those, and the file records
 that you did.
 
@@ -69,21 +69,22 @@ comes back in its original order.
 Because the second place takes whatever the first does not, header fields this tool does not understand come back
 too. A file whose layout it does not know is refused, not converted.
 
-A series' start is its sweep's time, plus the start of its time axis. PatchMaster also stores a time offset for some traces
-(half a sample, in the 70 traces of two public files that have one): it is given in the series' `comments` and is not added.
-
 ## The demonstration
 
-[docs/validation.md](docs/validation.md) says everything that has been checked, how, and what has not, including a
-rebuild by readers given only an NWB file.
+[docs/validation.md](docs/validation.md) says everything that has been checked, how, and what has not, including
+rebuilds by AI agents given only an NWB file. No person outside the project has done one yet.
 
-[docs/demonstration.md](docs/demonstration.md) is the record: 84 files (the simulated PatchMaster fixture and the 83
+[docs/demonstration.md](docs/demonstration.md) is the record: 84 files (the simulated PatchMaster recording and the 83
 public ABF files of the pyABF project), each converted to NWB, rebuilt from the NWB file alone, and compared by
 SHA-256, with each file's hash in the table. Anyone can repeat it, on those files or their own:
 
 ```
 node src/cli.ts verify FILE... --report REPORT.md
 ```
+
+Real PatchMaster recordings have records of their own: [six from HEKA and others](docs/demonstration-public-patchmaster.md), all
+identical, and [26 that three groups published on Zenodo](docs/demonstration-zenodo-patchmaster.md), of which 24 came back
+identical and two were refused, because what says how to read them was not published with them.
 
 **Every NWB file says how to rebuild its original without this program**
 ([the decision](docs/adr/2026-12-18-d602-every-file-carries-how-to-rebuild-the-original-without-this.md)): the steps in words and a
@@ -93,7 +94,26 @@ and compares.
 
 To check without trusting this program, `tools/restore_check.py` rebuilds the original from an NWB file with h5py
 and numpy, using none of the converter's code, then opens it with pynwb; `tools/abf_check.py` compares every sample with
-pyABF's reading and with Neo's.
+pyABF's reading and with Neo's. PatchMaster samples have no such comparison yet.
+
+## What is and is not done
+
+| | Bytes come back | Samples in SI units, against another reader | Amplifier settings | Command waveform | Run in the page |
+|---|---|---|---|---|---|
+| ABF 1 and ABF 2 | 83 public files, 2 not public | pyABF and Neo, 83 files | the gain, where the amplifier reported it to Clampex | step protocols only | 2 public files |
+| PatchMaster, one `.dat` | 30 public; 1 simulated; not public: 12 listed by hash, and 166 that may include them | not compared; our own tests hold the scale to values worked out by hand | decoded; the bridge is an assumption | not done | 6 public files, 1 simulated |
+| PatchMaster Next | 1.0.0 and 1.5.0, counted above; 1.1 to 1.4 not run | not compared | decoded | not done | both files |
+| PatchMaster Next 1.6 and later | refused by name | | | | |
+| PatchMaster, separate files left by a crash | 1 file, not public | not compared | decoded | not done | not run |
+| Cut short | ABF: comes back as it was, whole sweeps as series. PatchMaster: refused | | | | |
+
+Not tried: files over about 2 GB, and real PatchMaster files that are big-endian or interleaved.
+
+**[docs/status.md](docs/status.md) has each of these in full,** with what was run on what, the fields written, the
+assumptions, and the validators' findings.
+
+For a ramp, a pulse train or any other command that is not steps, the NWB file holds the ABF protocol's table as stored and no
+waveform, and `scan` and `convert` say why.
 
 ## What a future reader finds in the file
 
@@ -118,6 +138,9 @@ NWB lets a tool add typed, documented fields through an extension. This one (ver
 | `RoundtripVoltageClampSeries` | A `VoltageClampSeries` with amplifier settings NWB has no field for: `liquid_junction_potential`, `pipette_offset`, `holding_potential`, `capacitance_fast_amplitude_1`, `capacitance_fast_amplitude_2`, `capacitance_fast_tau`, `lowpass_filter_bandwidth` |
 | `RoundtripCurrentClampSeries` | A `CurrentClampSeries` with `liquid_junction_potential`, `pipette_offset`, `lowpass_filter_bandwidth` |
 
+**A liquid junction potential that is not 0 may already have been corrected for.** HEKA's manual describes it as a correction
+made while recording, when the Auto V0 routine was run first. Do not subtract it again without checking.
+
 Every added field is optional and is written only when the original holds the value for that series. A series with
 none stays NWB's own type. Because the definitions are stored in each file, `pynwb` reads these fields with nothing
 installed (`series.liquid_junction_potential`). The extension is not yet in the NWB extensions catalog.
@@ -130,10 +153,10 @@ Needs Node 24 or later.
 npm install
 
 # one recording: writes RECORDING.nwb and checks the round trip
-node src/cli.ts convert RECORDING.dat --utc-offset -05:00
+node src/cli.ts convert RECORDING.dat --time-zone YOUR/ZONE
 
-# an Axon file (ABF 1 or 2): the offset from the place and date; no pairing of stimulus and response stated
-node src/cli.ts convert RECORDING.abf --time-zone America/New_York --unpaired
+# an Axon file (ABF 1 or 2): no pairing of stimulus and response stated
+node src/cli.ts convert RECORDING.abf --time-zone YOUR/ZONE --unpaired
 
 # the original back, byte for byte
 node src/cli.ts restore RECORDING.nwb -o COPY.dat
@@ -149,9 +172,11 @@ node src/cli.ts scan *.dat *.abf -o FIXES.json
 node src/cli.ts convert *.dat *.abf --out-dir NWB --fixes FIXES.json
 
 # a recording PatchMaster did not finish: takes CRASHED.pul, .pgf, .amp ... beside it
-node src/cli.ts convert CRASHED.dat --utc-offset -05:00
+node src/cli.ts convert CRASHED.dat --time-zone YOUR/ZONE
 node src/cli.ts restore CRASHED.nwb -o FOLDER
 ```
+
+`YOUR/ZONE` is where the rig was, such as `Europe/Berlin` or `America/Chicago`.
 
 **The time zone is yours to give.** PatchMaster and ABF store the acquisition computer's clock with no time zone,
 NWB requires one, and this tool does not guess. Run `convert` without one and it converts nothing, says so, and lists
@@ -160,13 +185,19 @@ worked out for each recording's date, daylight saving included; a clock time the
 refused and wants the offset). It also says what this computer's own zone would give, and uses that only if you
 choose it.
 
-**A batch is scanned first.** `convert FILE... --out-dir FOLDER` looks at every file before it converts any. Whatever
-a file needs from you is a flag: no time zone (every file), no date (some old ABF files), a stimulus and a response to
-pair (most ABF files), a file that cannot be converted, an output that already exists. Nothing is converted until each flag of each file has your choice: one
-choice for every file on the command line, or per file in a fixes file (`scan FILE... -o FIXES.json` writes it with
-the options; fill in each `"fix"`, then `convert FILE... --fixes FIXES.json`). Leaving a file out is a choice you
-make (`"skip"`), never something the batch does on its own. What version 0 leaves out of the NWB file (a command
-waveform for a ramp, say) is listed per file as "as it is" and needs no choice.
+**A batch is scanned first, and nothing is converted until every question each file raises has your answer.** A question, or
+"flag", is one of these:
+
+- no time zone (every file);
+- no date (some old ABF files);
+- a stimulus and a response to pair (most ABF files);
+- a file that cannot be converted;
+- an output that already exists.
+
+Answer for every file on the command line, or per file in a fixes file: `scan FILE... -o FIXES.json` writes it with the
+options, you fill in each `"fix"`, and `convert FILE... --fixes FIXES.json` uses it. Leaving a file out is a choice you make
+(`"skip"`), never something the batch does on its own. What the program wants you to know of a file and cannot change (a ramp
+with no command waveform, say) is printed as "as it is" and needs no answer.
 
 A file that holds no date at all (some old ABF files) is refused
 until `--start YYYY-MM-DDTHH:MM:SS` gives one; `--start` is never used for a file that has its own.
@@ -230,15 +261,19 @@ something open:
 - `--link-by-name` or `--no-link`, when only their names say which stimulus goes with which recording.
 
 Run on 2026-12-19, version 0.7.1, on one file from each of eleven DANDI dandisets ([which files, and the
-commands](docs/export-dandi-files.md)) and read back by `tools/export_check.py`. pyABF 2.3.8 and Neo 0.14.6 both gave every
-sample, the rate, the units and the number of sweeps as the NWB file has them. pyABF gave each command in the epoch table,
-and Neo the sweeps' starts where the NWB file gives starts an ABF can hold. Every patch-clamp series of the ten files is in
-an ABF.
+commands](docs/export-dandi-files.md)). Ten were exported; 002134 holds no patch-clamp series and was refused. The ABF files
+were read back by `tools/export_check.py`:
+
+- pyABF 2.3.8 and Neo 0.14.6 both give every sample as the NWB file has it, to the change in the table, with the rate, the
+  units and the number of sweeps.
+- pyABF gives each command in the epoch table, to one part in 100,000.
+- Neo gives the sweeps' starts where the NWB file gives starts an ABF can hold.
+- Every patch-clamp series of the ten files is in an ABF, by pynwb's list of them.
 
 | Dandiset | Sweeps | ABF files | What it asked | Largest change to a sample | Sweeps' starts |
 |---|---|---|---|---|---|
 | 000008 | 80 | 3 | the unit; integers or floats | 0.0011 mV as integers | none in the file |
-| 000025 | 191 | 44 | nothing | none | agree |
+| 000025 | 191 | 44 | nothing | none | agree; 12 pairs of sweeps overlap, in different ABF files |
 | 000043 | 46 | 7 | nothing | none | 44 agree; 2 sweeps overlap |
 | 000148 | 43 | 6 | nothing | none | agree |
 | 000292 | 14 | 1 | nothing | none | none in the file |
@@ -249,28 +284,16 @@ an ABF.
 | 001789 | 6 | 1 | stimuli linked by name only | none | none in the file |
 | 002134 | none | none | refused: it holds no patch-clamp series | | |
 
-"None" is under one part in a million of the largest sample. "None in the file" means missing, or the same for every sweep.
+"None" is under one part in a million of the largest sample, and the rounding of 32-bit floats. "None in the file" means missing, or the same for every sweep.
 Where the starts are missing or overlap (159 of the 520 sweeps) the sweeps are put end to end, and the `.json` says so.
+
+A lab's own series types are exported too, when the file's stored schema says they are made from NWB's. This tool's own files
+export: five public PatchMaster recordings were converted, and four were exported and checked the same way. The fifth holds
+no series from an amplifier and is refused, with a reminder that `restore` gives its original back.
 
 Not tried: Clampfit, or any reader but those two. Not done: PatchMaster `.dat` files from NWB, and the export in the page.
 
-## What is and is not done
-
-| | Bytes come back | Samples in SI units, against another reader | Amplifier settings | Command waveform | Run in the page |
-|---|---|---|---|---|---|
-| ABF 1 and ABF 2 | 83 public files, 2 not public | pyABF and Neo, 83 files | the gain, where telegraphed | step protocols only | 2 public files |
-| PatchMaster, one `.dat` | 6 public, 1 simulated, 178 not public | not compared | decoded; the bridge is an assumption | not done | 3 public files, 1 simulated |
-| PatchMaster Next | 1.0.0 and 1.5.0, counted above; 1.1 to 1.4 not run | not compared | decoded | not done | both files |
-| PatchMaster Next 1.6 and later | refused by name | | | | |
-| PatchMaster, separate files left by a crash | 1 file, not public | not compared | decoded | not done | not run |
-| Cut short | ABF: comes back as it was. PatchMaster: refused | | | | |
-
-Not tried: files over about 2 GB, and real PatchMaster files that are big-endian or interleaved.
-
-**[docs/status.md](docs/status.md) has each of these in full,** with what was run on what, the fields written, the
-assumptions, and the validators' findings.
-
-## Where the readers come from
+## Where the file-reading code comes from
 
 `src/heka.ts`, `src/hekaTree.ts` and `src/bytes.ts` are copied from
 [cerebro](https://cerebro.tonydefazio.com) (commit `1e0b2f23`), the DeFazio lab's analysis tools, where they are
@@ -282,6 +305,8 @@ testing there is our word. `src/heka.ts` has additions made here.
 `src/abf.ts` is written for this tool. Its field offsets are Axon's, taken from the pyABF project's reading of them
 (swharden/pyABF, commit `3ad9cd6f`, MIT), and the rules for step commands are pyABF's too. So agreement with pyABF shows that both were taken correctly, and no more;
 Neo, which is other people's reader, is the second check on the samples.
+
+Claude (Anthropic's AI) wrote code, tests and documents here under Tony DeFazio's direction.
 
 ## License
 

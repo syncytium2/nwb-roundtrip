@@ -1,28 +1,155 @@
 # What is and is not done, in full
 
-The short form is in the [README](../README.md#what-is-and-is-not-done).
+The short form is in the [README](../README.md#what-is-and-is-not-done). How each check was run is in
+[validation.md](validation.md). "Not public" means a reader cannot repeat it.
 
-| | State |
+## PatchMaster: one `.dat` holding samples and trees
+
+The round trip works.
+
+| Run on | Result |
 |---|---|
-| PatchMaster bundle (one `.dat` holding data and trees), any sample type, either byte order, interleaved traces | Round trip works. Tested on the simulated fixture here, and (version 0.1.1, 2026-12-17) on the bundled PatchMaster recordings found on one lab computer: 166 of 166 rebuilt byte for byte (4.0 GB, 151,529 series, voltage clamp and current clamp, PatchMaster v2x73 of 2013 to v2x91 of 2021). Those recordings are the lab's and are not listed in the demonstration. Six public PatchMaster files, two of them written by PatchMaster Next 1.0.0 and 1.5.0, rebuild byte for byte ([docs/demonstration-public-patchmaster.md](demonstration-public-patchmaster.md)); **PatchMaster Next 1.6 and later writes another layout, of which no public file was found, and is refused by name**. Twelve real recordings that may be named (March 2020, voltage and current clamp, version 0.6.0) are in [docs/demonstration-pna-2020.md](demonstration-pna-2020.md): 12 of 12 identical, valid, and rebuilt by the script each file carries. A bundle cut short is refused: its trees are at its end. Big-endian and interleaved files: unit-tested on made-up bytes only; no real file tried. Files over about 2 GB: not tried |
-| PatchMaster recording left as separate files (`NAME.dat` with `NAME.pul`, `NAME.pgf`, `NAME.amp` ... beside it), which PatchMaster leaves when it crashes during a recording | Round trip works: name the `.dat`, and the parts beside it go into the same NWB file, each kept whole and each rebuilt byte for byte ([the decision](adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md), the point on recordings left as separate files). The traces the `.pul` describes are series. Samples PatchMaster wrote after it last saved the `.pul` are in no trace: they are kept as bytes in the residual, are **not** presented as a series, and the file says how many bytes they are. Nothing is repaired or filled in. Run on one crashed lab recording (PatchMaster v2x92, a `.dat` of 89.8 MB and six parts; 2 described series, 82.2 MB described by no tree): all seven files identical, by this tool and by `tools/restore_check.py`, and `pynwb-validate` finds no errors. Tested here on a recording made up from the simulated fixture. One real recording is the whole of the evidence; a multi-trace or interleaved one has not been tried |
-| Axon ABF 1 and ABF 2: 16-bit integer and float samples; gap-free, episodic and event-driven recordings; 1 to 16 channels | Round trip works. Run on the 83 sample files of the pyABF project (15 ABF 1, versions 1.3 to 1.84; 68 ABF 2, versions 2.0 to 2.9; 74 name Clampex 9.2 to 11.1, the rest AxoScope, AXENGN, Fetchex or no program): 83 of 83 rebuilt byte for byte. None of these is a lab's own recording; two ABF 1.84 recordings from a lab (version 0.5.1) also rebuild byte for byte and agree with pyABF, and are not listed in the demonstration |
-| ABF: the samples in SI units | For the same 83 files, every sample of every channel (data * conversion + offset) agrees with pyABF 2.3.8's reading to its float32 rounding, with the unit, the rate and the sweep count, and with Neo 0.14.6's (`tools/abf_check.py`). The field offsets were taken from pyABF; Neo is the reader that had no part in them |
-| ABF: sweep start times | From the file's synch array where it has one. A file without one does not say when its sweeps began: they are placed end to end and each series says so (4 of the 83). Checked by hand on two files against the protocol's start-to-start interval, not against another reader |
-| ABF: which clamp | `VoltageClampSeries` or `CurrentClampSeries` only where the amplifier telegraphed its mode to Clampex. Otherwise `PatchClampSeries` (the unit says current or voltage, the file does not say which clamp), or `TimeSeries` for a channel in neither amperes nor volts (temperature, pressure) |
-| ABF 1 before version 1.6 (short header) | Round trip works (4 files). A gain telegraphed by the amplifier is not read for these: where the field sits in the short header is not confirmed. Each file's description says so |
-| ABF: the command | An ABF file stores the table Clampex made the command from, not the command. Every output's epoch table is written in `/general/stimulus`, as stored. A command waveform is made from it (`/stimulus/presentation`, one `TimeSeries` per sweep and output, said to be made and not recorded) only for step protocols with sweeps of one length, no user list and no alternating outputs; otherwise the reason is given ([the decision](adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md)). On pyABF's 83 files the 1,341 command series made agree with pyABF's `sweepC` (for the 67 from ABF 1 files, over the epochs only), whose rules for steps are the ones used here; on three voltage-clamp files the recorded current jumps 2 to 3 samples after each step. Not checked against Clampex. Ramps and trains are not made into waveforms. |
-| ABF: tags | Written as an `AnnotationSeries` (`/acquisition/tags`), time and comment. The 31 tags in 10 of the 83 files agree with pyABF's, but for one ABF 1 file with four channels where pyABF's tag time is half of what the header's synch time unit gives; `tools/abf_check.py` says how it allows for that |
-| ABF: the stimulus file, telegraphed capacitance as NWB fields | Not done. All are in the residual, verbatim. Per-channel telegraph values are in each series' `comments` |
-| PatchMaster: stimulus as NWB stimulus series | Not done. The stimulus tree is in the residual, verbatim, not decoded |
-| Amplifier state per series (PatchMaster) | Decoded from the `.amp` tree or the series record (HEKA's `AmplTreeFile_v9.txt` and `PulsedFile_v9.txt`; the later v1000 notes give the same offsets; both are in [a copy on GitHub](https://github.com/swharden/HEKA-File-Format)). In NWB's own fields: `gain`, `capacitance_slow` and `whole_cell_capacitance_comp` (both PatchMaster's C-slow, [the decision](adr/2026-12-18-8ae1-patchmaster-s-c-slow-is-written-as-nwb-s-capacitance-slow.md)), `whole_cell_series_resistance_comp`, `resistance_comp_correction`, `bias_current`, `capacitance_compensation` (current clamp: the same C-fast sum, [the decision](adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md)), and `capacitance_fast` as the sum of the two stored C-fast amplitudes, which is the amplifier's "C-Fast Total" ([the decision](adr/2026-12-17-2b7b-nwb-s-capacitance-fast-is-the-sum-of-patchmaster-s-two-c-fas.md)). As fields of the extension: the liquid junction potential, pipette offset, holding potential, C-fast amplitudes and time constant, and filter bandwidth (voltage clamp); junction potential and pipette offset (current clamp). In each series' `comments` (JSON, under `amplifier`): the same and Rs compensation on or off, serial number, and every other stored field under HEKA's name. A compensation that is switched off is written as 0, not as its dial's value. Checked with pynwb on two real recordings: a two-amplifier voltage-clamp one (EPC 10 USB, v2x90.3) and one with voltage-clamp and current-clamp series (v2x91). Rs compensation switched on is tested on made-up bytes only |
-| `bridge_balance` (PatchMaster, current clamp) | The stored `sRsValue`, in ohms, when `sRsOn` is set; 0 when it is not. **An assumption, and the file says so** (the Device's description and each series' `comments`): that in current clamp the Rs compensation is the bridge, as HEKA's manual says, and that `sRsValue` is the resistance compensated, which HEKA's notes do not define. Consistent on one rig: in twelve recordings of March 2020 the value written is 95 percent of the stored series resistance, the bridge setting their experimenter, who is the tool's author, remembers using (there is no written note). HEKA's PatchMaster Next manual also says that in current clamp the Rs compensation acts as the bridge. Another converter, [x-to-nwb](https://github.com/byte-physics/x-to-nwb), writes the whole series resistance, 1 / `sGSeries`, whether or not compensation is on, so its number differs (by 5 percent here) ([the decision](adr/2026-12-18-49a8-in-current-clamp-patchmaster-s-srsvalue-is-written-as-nwb-s.md), amendments). Not checked on another amplifier or PatchMaster version |
-| `resistance_comp_bandwidth`, `resistance_comp_prediction`, current-clamp `gain` (PatchMaster) | Not written: HEKA's notes define no stored value with that meaning. The related stored values are in `comments` |
-| Valid NWB | `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0), against the schemas stored in the file, the extension included: no errors on the fixture's file, the real PatchMaster recording's, and two ABF files' (one ABF 1, one ABF 2) |
-| The extension read by plain `pynwb` | On the real PatchMaster recording and one ABF 2 file: the series open as the extension's types and the added fields read back (junction potential, pipette offset, C-fast amplitudes and time constant, filter) |
-| NWB Inspector 0.7.2 | One critical finding on the fixture's file: no `Subject`. One best-practice violation: no `cell_id`. The rest are suggestions (experimenter, institution ...). None of these is in a PatchMaster file. The same on one ABF 1 file's |
-| DANDI's validator (`dandi validate`, dandi 0.82.0) | Run on the fixture's file and one ABF 2 file's (version 0.2.0), outside a Dandiset: two findings each, both about information a recording does not hold: no `Subject`, and no `cell_id` on the electrode. Version 0.3.0: with `--subject-id`, `--species`, `--sex`, `--age` and `--cell-id` given, the file made from one real PatchMaster recording draws no finding but "not inside a Dandiset" |
-| In a browser | On the page: the same converter, built by `scripts/build-page.mjs` into `site/convert.js`, runs in a Web Worker on the visitor's computer and uploads nothing ([the decision](adr/2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md)). Run in headless Chromium by `scripts/site-check.mjs`, and once by hand in headless Firefox 162 and in Safari 26.6 (2026-12-19), on the simulated fixture: the demonstration and a chosen file each converted, rebuilt from the NWB file, identical, with no console error and no request elsewhere. In headless Chromium also on five public recordings (three PatchMaster, two ABF 2; 0.1 to 12.7 MB): identical. No real recording tried in Firefox or Safari |
-| ABF: stimulus paired with response | Only as the person converting states it, with NeuroConv's names, into NWB's `IntracellularRecordingsTable`; a flag of the scan, settled once for each layout in a batch. Checked with pynwb on three of pyABF's sample files (two cells with a command each; a recorded channel as the stimulus of a ramp protocol; one left unpaired). Not checked against a pairing known to be true from a rig, and not compared with a file NeuroConv made. The tables above the recordings table (simultaneous, sequential ...) are not written |
-| Python wrapper | `python/nwb_roundtrip` (0.3.0): `convert` (with `pairs` or `unpaired`), `scan`, `restore`, `verify`, `describe` and `version` from Python, each running the command, so the files are the command's. Standard library only; needs Node 24. Tested on the simulated fixture. Not on PyPI, and Node is not bundled |
-| Files larger than about 2 GB | Not tried; the file is read into memory whole |
+| Public files, two of them from PatchMaster Next ([sources and hashes](demonstration-public-patchmaster.md)) | 6 of 6 identical |
+| Recordings three groups published on Zenodo, 1.53 GB ([sources and hashes](demonstration-zenodo-patchmaster.md)) | 24 of 26 identical; 2 refused, because their `.pul` was not published with them |
+| Twelve recordings of March 2020, voltage and current clamp, version 0.6.0 ([hashes](demonstration-pna-2020.md)); not public | 12 of 12 identical, valid, and rebuilt by the script each file carries |
+| Bundled recordings found on one lab computer, v2x73 of 2013 to v2x91 of 2021, version 0.1.1; 4.0 GB, 151,529 NWB series; not public. They may include the twelve | 166 of 166 identical |
+| The simulated recording, in the repository | identical |
+
+- **Refused:** a file cut short, because its trees are at its end; PatchMaster Next 1.6 and later, by name.
+- **Only on made-up bytes:** big-endian files, and traces whose samples are interleaved.
+- **Not tried:** files over about 2 GB; PatchMaster Next 1.1 to 1.4.
+
+### Samples in SI units
+
+A series' `conversion` is the scale PatchMaster stores with the trace. Our tests hold it to values worked out by hand, for
+voltage clamp, current clamp, and 16-bit, 32-bit integer and 32-bit float samples. **No other reader's numbers have been
+compared.**
+
+PatchMaster also stores a **zero offset** for some traces (977 of the 1,993 in the six files of HEKA, Modified-EFEL and pyHEKA).
+It is in the series' `comments` as `zeroData_not_applied` and is not subtracted; the NWB file's notes say so. PatchMaster
+subtracts it on its screen and in its exports when "Subtract Zero Offset" is on, and some readers always apply it.
+
+### When each sweep began
+
+A series' start is its sweep's time, plus the start of its time axis.
+
+- **A sweep with no clock time.** 248 sweeps in three of HEKA's demonstration files hold a fraction of a second where the
+  time should be. They are given the time of the series they are in, so the sweeps of such a series share one start. `verify`,
+  `convert`, the series' `comments` and the file's notes say so.
+- **A trace's own time offset** (94 traces in three of the public files, half a sample each) is in the series' `comments` and
+  is not added.
+
+### Amplifier settings
+
+Decoded from the `.amp` tree or the series record, by HEKA's `AmplTreeFile_v9.txt` and `PulsedFile_v9.txt`. The later v1000
+notes give the same offsets; [a copy of both](https://github.com/swharden/HEKA-File-Format) is on GitHub.
+
+| Written as | Fields |
+|---|---|
+| NWB's own fields, voltage clamp | `gain`; `capacitance_slow` and `whole_cell_capacitance_comp`, both PatchMaster's C-slow ([why](adr/2026-12-18-8ae1-patchmaster-s-c-slow-is-written-as-nwb-s-capacitance-slow.md)); `whole_cell_series_resistance_comp`; `resistance_comp_correction`; `capacitance_fast`, the sum of the two stored C-fast amplitudes ([why](adr/2026-12-17-2b7b-nwb-s-capacitance-fast-is-the-sum-of-patchmaster-s-two-c-fas.md)) |
+| NWB's own fields, current clamp | `bias_current`; `capacitance_compensation`, the same C-fast sum ([why](adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md)); `bridge_balance`, below |
+| The extension's fields | junction potential, pipette offset and filter bandwidth; in voltage clamp also the holding potential, the two C-fast amplitudes and their time constant |
+| Each series' `comments` (JSON, under `amplifier`) | all of these, compensation on or off, the serial number, and every other stored field under HEKA's name |
+
+- A compensation that is switched off is written as 0, not as its dial's value.
+- **Checked** with pynwb on two real recordings: two amplifiers in voltage clamp (EPC 10 USB, v2x90.3), and voltage and
+  current clamp in one file (v2x91).
+- **Only on made-up bytes:** series-resistance compensation switched on in voltage clamp.
+- **Not written:** `resistance_comp_bandwidth`, `resistance_comp_prediction` and a current-clamp `gain`. HEKA's notes define
+  no stored value with that meaning.
+- **A liquid junction potential that is not 0 may already have been corrected for** while recording (HEKA's manual, on LJ and
+  Auto V0). Do not subtract it again without checking.
+
+### The bridge balance is an assumption
+
+`bridge_balance` is the stored `sRsValue`, in ohms, when `sRsOn` is set, and 0 when it is not. The file says that this is
+assumed. What it rests on:
+
+- In current clamp "series resistance compensation will act as a bridge compensation"
+  ([PatchMaster Next manual](https://www.heka.com/downloads/software/manual/m_PM_Next.pdf), section 4.14; the
+  [EPC 10 manual](https://www.heka.com/downloads/hardware/manual/m_epc10.pdf) says the same).
+- The trace's value of that name is the "Compensated Series resistance value" (the same PatchMaster Next manual). HEKA's
+  format notes name the amplifier's field and do not define it.
+- In the twelve recordings of March 2020 it is 95 percent of the stored series resistance. The experimenter, who is the tool's
+  author, remembers 95 percent as the setting. There is no written note.
+
+Another converter, [x-to-nwb](https://github.com/byte-physics/x-to-nwb), writes the whole series resistance, 1 / `sGSeries`,
+whether or not compensation is on, so its number differs (by 5 percent here). Not checked on another amplifier or
+PatchMaster version. [The decision](adr/2026-12-18-49a8-in-current-clamp-patchmaster-s-srsvalue-is-written-as-nwb-s.md).
+
+### The stimulus
+
+Not done. The stimulus tree is kept as bytes and is not decoded.
+
+## PatchMaster: separate files left by a crash
+
+The round trip works on the one real recording tried (v2x92, not public): a `.dat` of 89.8 MB and six parts, all seven files
+identical, by this tool and by `tools/restore_check.py`.
+
+- Name the `.dat`. The parts beside it (`NAME.pul`, `NAME.pgf`, `NAME.amp` ...) go into the same NWB file, each whole.
+- The traces the `.pul` describes are series. Samples written after the `.pul` was last saved are in no trace: 82.2 MB here.
+  They are kept as bytes and **not** presented as a series, and the file says how many there are. Nothing is repaired.
+- **Not tried:** one with several traces, or interleaved. [The decision](adr/2026-12-18-fe3f-the-questions-open-on-2026-12-18-are-settled-as-recommended.md).
+
+## Axon ABF 1 and ABF 2
+
+The round trip works: 16-bit integers and floats; gap-free, episodic and event-driven recordings; 1 to 16 channels.
+
+| Run on | Result |
+|---|---|
+| The 83 sample files of the pyABF project: 15 ABF 1 (1.3 to 1.84), 68 ABF 2 (2.0 to 2.9); 74 name Clampex 9.2 to 11.1, the rest AxoScope, AXENGN, Fetchex or no program ([hashes](demonstration.md)) | 83 of 83 identical |
+| Two ABF 1.84 recordings from a lab, version 0.5.1; not public | 2 of 2 identical |
+
+A file cut short converts and comes back as it was. Its whole sweeps become series, a part of a sweep at the end is kept as
+bytes, and `convert` and `verify` say so.
+
+| What | State |
+|---|---|
+| Samples in SI units | On the 83 files every sample agrees with pyABF 2.3.8 to its float32 rounding, with the unit, rate and sweep count, and with Neo 0.14.6. Our field offsets came from pyABF; Neo's reading of samples is its own |
+| Sweep starts | From the file's synch array. The 1,783 sweeps of the 70 files that have one agree with Neo. The other 13 do not say when sweeps began; 4 of them have more than one sweep, which are placed end to end and say so |
+| Which clamp | Stated only where the amplifier reported its mode to Clampex ("telegraphed" it). Otherwise `PatchClampSeries`, or `TimeSeries` for a channel in neither amperes nor volts |
+| ABF 1 before 1.6 | 4 files, identical. A telegraphed gain is not read: its place in the short header is not confirmed. Each file says so |
+| Tags | An `AnnotationSeries`. The 31 tags in 10 files agree with pyABF's, but for one ABF 1 file with four channels, where pyABF's time is half of what the header's time unit gives |
+| Stimulus file; telegraphed capacitance as NWB fields | Not done. Kept as bytes; telegraph values are in each series' `comments` |
+
+### The command
+
+An ABF file stores the table Clampex made the command from, not the command. Every output's table is in `/general/stimulus`,
+as stored. A waveform is made from it only for step protocols with whole sweeps of one length, no user list and no
+alternating outputs ([the decision](adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md));
+otherwise the reason is given.
+
+- On the 83 files the 1,341 command series made agree with pyABF's, whose rules for steps are the ones used here. For the 67
+  from ABF 1 files only the epochs are compared.
+- On three voltage-clamp files the recorded current jumps 2 to 3 samples after each step.
+- **Not checked** against Clampex. **Not made:** ramps and trains.
+
+### Which stimulus drove which response
+
+Written only as the person converting states it, with NeuroConv's names, into NWB's `IntracellularRecordingsTable`. Checked
+with pynwb on three of pyABF's files. **Not checked** against a pairing known to be true from a rig, or against a file
+NeuroConv made. The tables above the recordings table (simultaneous, sequential ...) are not written.
+
+## Valid NWB
+
+| Validator | Run on | Found |
+|---|---|---|
+| `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0), the extension's schema included | the simulated recording, real PatchMaster recordings, one ABF 1 and one ABF 2 file | no errors |
+| Plain pynwb, nothing installed | one real PatchMaster recording, one ABF 2 file | the extension's types open and its fields read back |
+| NWB Inspector 0.7.2 | the simulated recording, one ABF 1 file | one critical finding: no `Subject`. One best-practice violation: no `cell_id`. Suggestions: experimenter, institution and the like. No recording holds these |
+| `dandi validate` (dandi 0.82.0), outside a Dandiset | the simulated recording, one ABF 2 file (version 0.2.0); one real PatchMaster recording with subject and cell ID given (0.3.0) | no `Subject` and no `cell_id`; with them given, only "not inside a Dandiset" |
+
+## In a browser
+
+The page runs the same converter, in a Web Worker on the visitor's computer, and uploads nothing
+([the decision](adr/2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md)).
+
+| Browser | Recordings | Result |
+|---|---|---|
+| Headless Chromium (`scripts/site-check.mjs`) | the simulated one; six public PatchMaster files and two public ABF 2 files, 0.1 to 12.7 MB | identical; no console error, no request elsewhere |
+| Firefox 162 and Safari 26.6, once by hand, version 0.6.2 or later | the simulated one only | identical |
+
+## Python wrapper
+
+`python/nwb_roundtrip` (0.3.0) runs the command from Python, so the files are the command's. Standard library only; needs
+Node 24. Tested on the simulated recording. Not on PyPI, and Node is not bundled.

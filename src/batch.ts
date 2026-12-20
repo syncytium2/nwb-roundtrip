@@ -8,9 +8,9 @@
 import { canPair, layoutOf, pairRows, possiblePairs, type Pair, type PairingFacts } from "./pairing.ts";
 import type { Plan } from "./plan.ts";
 
-/** What this version leaves out of a file's NWB and says so: an ABF output with no command waveform, and why. */
+/** What is said of a file and needs no choice: what its reader remarked on, and an ABF output with no command waveform, and why. */
 export function acceptedAsIs(plan: Plan): string[] {
-  const said: string[] = [];
+  const said: string[] = [...(plan.remarks ?? [])];
   try {
     const outputs = JSON.parse((plan.stimulusNotes ?? "").replace(/^[^\n]*\n/, "")) as { output: string; name: string; commandSeries: string }[];
     for (const o of outputs) if (o.commandSeries.startsWith("none: ")) said.push(`${o.output} "${o.name}": the NWB file has the epoch table and no command waveform (${o.commandSeries.slice(6)})`);

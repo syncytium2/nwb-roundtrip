@@ -1,6 +1,6 @@
 # How nwb-roundtrip is validated
 
-nwb-roundtrip 0.6.2, 2026-12-18. This page says what has been checked, how, by whom, and what has not.
+nwb-roundtrip 0.7.0, 2026-12-19. This page says what has been checked, how, by whom, and what has not.
 
 ## The claim
 
@@ -108,6 +108,12 @@ in an empty folder, and compares the result with the original. Run on the simula
 two-channel ABF file, a current-clamp PatchMaster recording, the crashed recording with its six other files, and the
 twelve PNA recordings of 2020: all identical.
 
+**The written steps, on every public file.** 2026-12-19, version 0.6.2. Another AI session (Claude), working outside this
+repository, wrote its own rebuild (h5py and numpy) from the four steps at the top of this page and ran it on the 83
+public ABF files and the simulated PatchMaster recording, each converted by the tool: 84 of 84 identical, every byte
+written exactly once. It reported this to us; its script is not kept here. It also changed one sample in an NWB file, and
+`restore` refused it and wrote nothing. The same caution holds as above: the reader was not a person.
+
 ### 4. The samples as numbers, against another reader
 
 For the 83 public ABF files and the two from the second lab, every sample of every channel in SI units agrees with
@@ -126,7 +132,14 @@ PatchMaster samples have not been compared with another reader in this repositor
 
 ### 6. The program's own tests
 
-64 automated tests, run on every change, on simulated and made-up data only.
+88 automated tests, run before every deploy, on simulated and made-up data only.
+
+### 7. ABF files made from NWB (`export`)
+
+This is not the round trip: the ABF files are new, and say so. One file from each of ten DANDI dandisets, 520 sweeps in 113
+ABF files: every sample, the rate, the units, the sweeps' starts and each command in the epoch table agree with the NWB
+file in pyABF 2.3.8 and Neo 0.14.6 (`tools/export_check.py`; the table is in the [README](../README.md)). Not opened in
+Clampfit or any other program.
 
 ## What the round trip does not cover
 

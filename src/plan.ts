@@ -77,6 +77,8 @@ export interface Companion {
 }
 
 export interface Plan {
+  /** What a person should hear of this file when it is converted: that it is cut short, that a unit looks wrong. In the summary too. */
+  remarks?: string[];
   /** The byte map's name for the kind of file. */
   format: "patchmaster-bundle" | "patchmaster-unbundled" | "abf1" | "abf2";
   /** One sentence for the session description: what the file is. */

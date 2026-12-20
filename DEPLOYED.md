@@ -4,12 +4,12 @@ Written by `npm run deploy`. Do not edit by hand.
 
 | | |
 |---|---|
-| **Deployed at** | 2026-12-19 17:15 UTC |
-| **Version** | nwb-roundtrip 0.6.2 |
-| **Commit** | `80191d986d84200be5fc165335750948b438c7e5` (2026-12-19): Merge deploy-index: the deploy compares the page at its address |
-| **Page** | `site/index.html`, SHA-256 `e833819689069d8c05635289143c33cc668adca50b95bedf463bfabf4e971572` |
-| **Converter in the page** | `site/convert.js`, SHA-256 `cbb982dfe71643fecefa45a3b58453ceb048056b0cd9d864b6731dbdbec21bb3` |
-| **Worker version** | `75a154c4-2a54-446b-8fe3-4adcc8937104` |
+| **Deployed at** | 2026-12-20 00:20 UTC |
+| **Version** | nwb-roundtrip 0.7.0 |
+| **Commit** | `fb5eb7e02caff9b358e4d7792b572b906c7c12fb` (2026-12-19): Merge review-prep: 0.7.0, ready for an outside reviewer |
+| **Page** | `site/index.html`, SHA-256 `2173a26d725afaeafe403f626e4627482cb1b0003d8aac6d63008e4d260b6a52` |
+| **Converter in the page** | `site/convert.js`, SHA-256 `a5476aa025b69b599b2f8277512844edbf6d06ebfa8f25b935cb3d583b2e997f` |
+| **Worker version** | `163e4758-335a-4239-8d53-1ea166d47617` |
 | **Live** | https://nwb-roundtrip.tonydefazio.com https://nwb-roundtrip.tonydefazio.workers.dev |
 
 What is live is the folder `site/` of that commit: the page, its icon, its headers, the converter built for the page

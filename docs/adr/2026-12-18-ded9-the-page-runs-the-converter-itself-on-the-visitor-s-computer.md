@@ -52,3 +52,10 @@ inside the JavaScript, so nothing has to be fetched from elsewhere.
   recording in a browser is not tried, and the page says so.
 - A browser holds the original, the NWB file and the rebuilt file in memory at once, so the page's practical limit is
   below the command's (about 2 GB). The page refuses more than 2 GB and otherwise lets the browser fail and says so.
+
+## Amendments
+
+- 2026-12-19. The opening says "Proposed and not accepted": that was so when it was written. Tony DeFazio accepted it on
+  2026-12-19, as the status says.
+- 2026-12-19. Real recordings have since been converted in the page, in headless Chromium: six public PatchMaster files and two
+  public ABF files, all identical.

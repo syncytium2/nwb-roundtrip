@@ -24,7 +24,7 @@ const WRANGLER = "wrangler@4.171.0";
 const SITE = "site";
 const FILES = ["_headers", "convert.js", "demo", "favicon.svg", "index.html"];
 // every file served, by its address; each is compared with the live one after the upload
-const SERVED = ["index.html", "favicon.svg", "convert.js", "demo/simulated-lp.dat"];
+const SERVED = ["index.html", "favicon.svg", "convert.js", "demo/simulated-gnrh.dat"];
 
 if (process.argv.includes("--version")) {
   console.log(`deploy, nwb-roundtrip ${VERSION}`);
@@ -52,8 +52,8 @@ run("npx vitest run");
 step("Gates");
 const present = readdirSync(SITE).sort();
 if (present.join() !== FILES.join()) fail(`${SITE}/ must hold exactly ${FILES.join(", ")}; it holds ${present.join(", ")}`);
-if (readdirSync(join(SITE, "demo")).join() !== "simulated-lp.dat") fail(`${SITE}/demo/ must hold only simulated-lp.dat, the simulated fixture`);
-if (!readFileSync(join(SITE, "demo", "simulated-lp.dat")).equals(readFileSync(join("fixtures", "simulated-lp.dat")))) fail(`${SITE}/demo/simulated-lp.dat is not fixtures/simulated-lp.dat`);
+if (readdirSync(join(SITE, "demo")).join() !== "simulated-gnrh.dat") fail(`${SITE}/demo/ must hold only simulated-gnrh.dat, the simulated fixture`);
+if (!readFileSync(join(SITE, "demo", "simulated-gnrh.dat")).equals(readFileSync(join("fixtures", "simulated-gnrh.dat")))) fail(`${SITE}/demo/simulated-gnrh.dat is not fixtures/simulated-gnrh.dat`);
 if (readFileSync(join(SITE, "convert.js"), "utf8") !== (await convertJs())) fail(`${SITE}/convert.js is not what the source makes: node scripts/build-page.mjs`);
 if (!readFileSync(join(SITE, "_headers"), "utf8").includes(`/convert.js\n  Content-Security-Policy: ${WORKER_POLICY}\n`)) fail(`${SITE}/_headers does not give convert.js its policy (WORKER_POLICY in src/pagePolicy.ts)`);
 const page = readFileSync(join(SITE, "index.html"));

@@ -20,7 +20,7 @@ import { pairRows, type Pair, type PairRow } from "./pairing.ts";
 import type { Companion, Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.7.0";
+export const VERSION = "0.7.1";
 const NDX = "ndx-roundtrip";
 const REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 const ORIGINAL = "general/original_file";
@@ -120,7 +120,8 @@ function typed(g: { create_attribute: Group["create_attribute"] }, type: string,
 const text = (g: Group, name: string, value: string) => g.create_dataset({ name, data: value });
 const f64 = (x: number) => new Float64Array([x]);
 
-function asTyped(bytes: Uint8Array, dtype: Dtype) {
+/** Bytes as the numbers they store. */
+export function asTyped(bytes: Uint8Array, dtype: Dtype) {
   const b = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   return dtype === "<h" ? new Int16Array(b) : dtype === "<i" ? new Int32Array(b) : dtype === "<f" ? new Float32Array(b) : new Float64Array(b);
 }
@@ -140,6 +141,8 @@ export interface Converted {
   startFromFile: boolean;
   /** The other files of the recording, each read back from the NWB file and found identical. */
   companions: { name: string; size: number; sha256: string }[];
+  /** What a person should hear of the file: that it is cut short, that sweeps have no time of their own. */
+  remarks: string[];
 }
 
 export interface Options {
@@ -186,6 +189,7 @@ export function refusePerson(opts: Pick<Options, "subject" | "cellIds">, electro
 
 /** The plan for a file, by what the file begins with. */
 export async function planOf(bytes: Uint8Array, companions: readonly Companion[] = []): Promise<Plan> {
+  if (bytes.byteLength === 0) throw new Error("the file is empty");
   if (isAbf(bytes)) {
     if (companions.length) throw new Error(`an ABF recording is one file: ${companions.map((c) => c.name).join(", ")} cannot be converted with it`);
     return planAbf(bytes).plan;
@@ -242,7 +246,7 @@ export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Prom
     sampleBytes: segments.reduce((n, s) => n + s.count * s.bytesPerSample, 0),
     residualBytes: ranges.reduce((n, [, length]) => n + length, 0), nwbBytes: fileSize(out), rebuiltSha256,
     start: start + (opts.utcOffset ?? ""), startFromFile,
-    companions: map.companions ?? [],
+    companions: map.companions ?? [], remarks: plan.remarks ?? [],
   };
 }
 /** The name the first version gave it. */
@@ -516,7 +520,7 @@ export async function nwbToOriginal(path: string): Promise<{ name: string; bytes
       const v = d.value as Int16Array;
       if (v.BYTES_PER_ELEMENT !== s.bytesPerSample || v.length !== s.count) throw new Error(`${path}: ${s.path} holds ${v.length} samples of ${v.BYTES_PER_ELEMENT} bytes, not ${s.count} of ${s.bytesPerSample}`);
       return swapped(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), s.bytesPerSample, s.littleEndian);
-    });
+    }, map.residual);
     return { name: map.original.name, bytes, map, companions };
   } finally {
     f.close();

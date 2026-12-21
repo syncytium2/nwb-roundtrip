@@ -5,7 +5,7 @@
 //   child count. Record sizes MUST come from the file: older and newer
 //   PatchMaster versions write shorter or longer records than the notes list.
 //
-// heka.ts reads the pulsed tree with this; hekaRecover.ts also writes trees, to add a series that a crash left out.
+// heka.ts reads the pulsed tree with this; cerebro's hekaRecover.ts also writes trees, to add a series that a crash left out.
 
 export interface TreeNode {
   level: number;

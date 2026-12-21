@@ -5,13 +5,16 @@
 // chosen as a person would choose one, asked its time zone and converted. Saves a picture of each.
 // Served here, each file carries the headers site/_headers gives it, as Cloudflare serves them.
 //
-//   node scripts/site-check.mjs OUTDIR [URL]      (no URL: serves ./site itself, on port 4322)
+//   node scripts/site-check.mjs OUTDIR [URL] [RECORDING...]      (no URL: serves ./site itself, on port 4322)
+//
+// Each RECORDING is chosen in the page as a person would, its questions answered (UTC, left unpaired), and must come
+// back identical. They are read from where they are and kept nowhere.
 //
 // `npm run deploy` runs this before it uploads, and again on the live address after.
 
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, extname, join, normalize } from "node:path";
+import { basename, dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launchBrowser } from "./launch-browser.mjs";
 import { VERSION } from "../src/nwb.ts";
@@ -34,7 +37,8 @@ if (process.argv.includes("--version")) {
   console.log(`site-check, nwb-roundtrip ${VERSION}`);
   process.exit(0);
 }
-const [out, given] = process.argv.slice(2);
+const [out, ...rest] = process.argv.slice(2);
+const given = /^https?:/.test(rest[0] ?? "") ? rest.shift() : undefined;
 if (!out) {
   console.error("usage: node scripts/site-check.mjs OUTDIR [URL]");
   process.exit(2);
@@ -100,14 +104,43 @@ const identical = async (page) => {
   const said = await page.locator("#p-rebuilt .verdict").innerText();
   if (!said.includes("Identical")) throw new Error(`the flow ended in "${said}"`);
 };
+/** A link to a part of the page must not leave that part's heading behind the top bar. */
+const headingsClear = async (page) => {
+  for (const id of ["nih", "validation", "limits"]) {
+    await page.locator(`a[href="#${id}"]`).first().click();
+    const [top, bar] = await page.evaluate((x) => [document.getElementById(x).getBoundingClientRect().top, document.querySelector(".topbar").getBoundingClientRect().bottom], id);
+    if (top < bar) throw new Error(`the link to #${id} puts its heading at ${Math.round(top)} px, behind the top bar (${Math.round(bar)} px)`);
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+};
+/** A trace's labels are near the size of the page's text, at any width. */
+const labelsSized = async (page) => {
+  const px = await page.evaluate(() => Math.max(...[...document.querySelectorAll(".trace text")].map((t) => t.getBoundingClientRect().height)));
+  if (px > 24) throw new Error(`a trace's label is ${Math.round(px)} px tall`);
+};
+/** Nothing of the diagram of the two places is out of view. */
+const mapWhole = async (page) => {
+  const hidden = await page.evaluate(() => [...document.querySelectorAll(".map *")].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && e.clientWidth > 0));
+  if (hidden) throw new Error("part of the diagram is out of view");
+};
+/** No label of a trace runs out of its drawing, where it would lose a minus sign. */
+const labelsFit = async (page) => {
+  const out = await page.evaluate(() => [...document.querySelectorAll(".trace text")].filter((t) => { const a = t.getBoundingClientRect(), b = t.ownerSVGElement.getBoundingClientRect(); return a.left < b.left - 0.5 || a.right > b.right + 0.5; }).map((t) => t.textContent));
+  if (out.length) throw new Error(`labels run out of their trace: ${out.join(", ")}`);
+};
 try {
   await visit("dark", { width: 1440, height: 1000 }, async (page) => {
     if ((await theme(page)) !== "dark") throw new Error("a first visit is not dark");
     await identical(page);
+    await headingsClear(page);
+    await page.screenshot({ path: `${out}/dark.png`, fullPage: true });
+    for (const width of [701, 768, 1024, 1280, 1420, 1421]) { await page.setViewportSize({ width, height: 1000 }); await headingsClear(page); await labelsSized(page); await mapWhole(page); if (width === 1024) await page.screenshot({ path: `${out}/stacked.png`, fullPage: true }); }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await labelsFit(page);
   });
   await visit("chosen", { width: 1440, height: 1000 }, async (page) => {
     await identical(page);
-    await page.locator("#pick").setInputFiles(join(SITE, "demo", "simulated-lp.dat"));
+    await page.locator("#pick").setInputFiles(join(SITE, "demo", "simulated-gnrh.dat"));
     const zone = page.locator("#p-original form select");
     await zone.waitFor({ timeout: 60000 });
     if ((await zone.inputValue()) !== "") throw new Error("the time zone was chosen before the person chose one");
@@ -126,7 +159,21 @@ try {
     if ((await theme(page)) !== "light") throw new Error("the light theme was not kept after a reload");
     await identical(page);
   });
-  await visit("phone", { width: 390, height: 844 }, identical);
+  await visit("phone", { width: 390, height: 844 }, async (page) => { await identical(page); await headingsClear(page); await labelsSized(page); await mapWhole(page); });
+  for (const recording of rest) {
+    await visit(`recording ${basename(recording)}`, { width: 1440, height: 1000 }, async (page) => {
+      await identical(page);
+      await page.locator("#pick").setInputFiles(recording);
+      const form = page.locator("#p-original form");
+      await form.waitFor({ timeout: 60000 });
+      for (const select of await form.locator("select").all()) await select.selectOption((await select.locator('option[value="unpaired"]').count()) ? "unpaired" : "UTC");
+      await form.locator("button").click();
+      await page.locator("#flow-status", { hasText: "Done" }).waitFor({ timeout: 120000 });
+      await identical(page);
+      await labelsFit(page);
+      console.log(`in the page: ${basename(recording)} identical, SHA-256 ${await page.locator("#p-rebuilt .hash").last().innerText()}`);
+    });
+  }
 } finally {
   await browser.close();
   server?.close();

@@ -9,8 +9,11 @@
 // output.
 //
 // What is read: the bundle header, the pulsed tree (root > group > series >
-// sweep > trace) and each trace's samples on demand. The stimulus tree (.pgf)
-// is read by hekaStim.ts. Not yet read: the amplifier (.amp) and solution trees.
+// sweep > trace) and each trace's samples on demand. Here the amplifier tree (.amp)
+// is read by hekaAmp.ts; the stimulus (.pgf) and solution trees are kept as bytes
+// and not decoded. The converter takes samples as bytes (byteMap.ts); readTrace()
+// below is cerebro's, and test/dat.test.ts holds the two to the same numbers.
+// hekaRecover.ts and docs/parity.md, named below, are in cerebro, not here.
 //
 // Differences from the Igor readers, all deliberate:
 // - Samples are decoded by the trace's own TrDataFormat (int16, int32, real32,
@@ -26,7 +29,7 @@ import { parseTree, type TreeNode } from "./hekaTree.ts";
 
 export type DataFormat = "int16" | "int32" | "real32" | "real64";
 const DATA_FORMATS: readonly DataFormat[] = ["int16", "int32", "real32", "real64"];
-const BYTES_PER_SAMPLE: Record<DataFormat, number> = { int16: 2, int32: 4, real32: 4, real64: 8 };
+export const BYTES_PER_SAMPLE: Record<DataFormat, number> = { int16: 2, int32: 4, real32: 4, real64: 8 };
 
 export type RecordingMode =
   | "InOut" | "OnCell" | "OutOut" | "WholeCell" | "CClamp" | "VClamp" | "NoMode";
@@ -54,6 +57,8 @@ export interface HekaTrace {
   zeroData: number;
   xInterval: number;
   xStart: number;
+  /** HEKA's time offset of the trace, in seconds (half a sample for a compressed one). Stored, not applied to the start. */
+  timeOffset: number;
   xUnit: string;
   yUnit: string;
   /** Bytes per interleave block; 0 when the samples are contiguous. */
@@ -130,7 +135,7 @@ export interface HekaFile {
 //   BundleItems 64  12 x { Start int32, Length int32, Extension char[8] }
 //
 // PatchMaster Next 1.6 and later write another layout. HEKA: "Data created with PATCHMASTER NEXT 1.6 (or more recent)
-// can NOT be opened with PATCHMASTER software." HEKA has published no description of it; the open reader pyHEKA gives
+// can NOT be opened with PATCHMASTER software." No description of it by HEKA was found (2026-12-18); the open reader pyHEKA gives
 // it as format 2000, with 24-byte bundle items (64-bit start and length) and a longer trace record. No such file has
 // been read here, so one is refused by name and not read as if it had the layout above (Tony, 2026-12-18).
 
@@ -172,6 +177,12 @@ async function readBundleHeader(src: ByteSource) {
     const extension = fixedString(h, o + 8, 8);
     if (length > 0 && extension) items.push({ extension, start, length });
   }
+  // the trees come after the samples, so a bundle cut short has lost what says how to read it
+  const end = Math.max(0, ...items.map((i) => i.start + i.length));
+  if (signature === "DAT2" && end > src.size) {
+    throw new Error(`This PatchMaster file is cut short: its header lists parts up to byte ${end}, and it has ${src.size}. ` +
+      "What says how to read the samples is at the end of such a file, so it cannot be converted; look for a whole copy of it.");
+  }
   return { signature, version, littleEndian, items };
 }
 
@@ -206,7 +217,7 @@ const Se = { Label: 4, Comment: 36, SeriesCount: 116, Time: 136 } as const;
 const Sw = { Label: 4, StimCount: 40, SweepCount: 44, Time: 48, Timer: 56, Temperature: 96 } as const;
 const Tr = {
   Label: 4, Data: 40, DataPoints: 44, RecordingMode: 68, AmplIndex: 69, DataFormat: 70,
-  DataScaler: 72, ZeroData: 88, YUnit: 96, XInterval: 104, XStart: 112, XUnit: 120,
+  DataScaler: 72, TimeOffset: 80, ZeroData: 88, YUnit: 96, XInterval: 104, XStart: 112, XUnit: 120,
   Bandwidth: 144, CSlow: 176, RsValue: 192, AdcChannel: 222,
   InterleaveSize: 292, InterleaveSkip: 296, TrHolding: 408,
 } as const;
@@ -227,6 +238,7 @@ function toTrace(node: TreeNode, le: boolean, index: number): HekaTrace {
     zeroData: r.f64(Tr.ZeroData) ?? 0,
     xInterval: r.f64(Tr.XInterval) ?? NaN,
     xStart: r.f64(Tr.XStart) ?? 0,
+    timeOffset: r.f64(Tr.TimeOffset) ?? 0,
     xUnit: r.str(Tr.XUnit, 8),
     yUnit: r.str(Tr.YUnit, 8),
     interleaveSize: r.i32(Tr.InterleaveSize) ?? 0,
@@ -396,9 +408,16 @@ const WINDOWS_TO_UNIX = 11644473600; // seconds from 1601-01-01 to 1970-01-01
  * clock (wallClock) is 6 h 28 min 16 s earlier than this. See docs/parity.md.
  */
 export function acquisitionClock(stored: number): string {
-  let t = stored - JAN_FIRST_1990;
-  if (t < 0) t += 4294967296;
-  return new Date((t + MAC_BASE - WINDOWS_TO_UNIX) * 1000).toISOString().replace("Z", "");
+  return new Date((clockSeconds(stored) + MAC_BASE - WINDOWS_TO_UNIX) * 1000).toISOString().replace("Z", "");
+}
+
+/**
+ * A PatchMaster time stamp as seconds on one line, after HEKA's step that adds 2^32 to a negative one. Subtract and
+ * compare these, never the stored stamps: in one file (FMN_DemoData.dat) the stamps lie on both sides of that step.
+ */
+export function clockSeconds(stored: number): number {
+  const t = stored - JAN_FIRST_1990;
+  return t < 0 ? t + 4294967296 : t;
 }
 
 /**

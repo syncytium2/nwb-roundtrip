@@ -103,9 +103,13 @@ function swapped(bytes, bytesPerSample, fileLittleEndian) {
   return out;
 }
 var HOST_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-function rebuild(size, residual, segments, samplesOf) {
+function rebuild(size, residual, segments, samplesOf, runs) {
+  const left = residualRanges(size, segments);
+  if (left.length !== runs.length || left.some(([start, length], i) => runs[i][0] !== start || runs[i][1] !== length)) {
+    throw new Error("the table of where the other bytes go (residual_runs) does not match the samples' places: the file cannot be rebuilt from it");
+  }
   const out = new Uint8Array(size);
-  scatter(out, residualRanges(size, segments), residual);
+  scatter(out, runs, residual);
   for (const s of segments) scatterSegment(out, s, samplesOf(s));
   return out;
 }
@@ -346,22 +350,22 @@ function fixedString(bytes, offset, width) {
 // src/hekaTree.ts
 var TREE_MAGIC = 1416783205;
 function parseTree(buf) {
-  const view2 = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let littleEndian;
-  if (view2.getUint32(0, true) === TREE_MAGIC) littleEndian = true;
-  else if (view2.getUint32(0, false) === TREE_MAGIC) littleEndian = false;
+  if (view.getUint32(0, true) === TREE_MAGIC) littleEndian = true;
+  else if (view.getUint32(0, false) === TREE_MAGIC) littleEndian = false;
   else throw new Error('Tree does not start with "Tree"');
-  const levels = view2.getInt32(4, littleEndian);
+  const levels = view.getInt32(4, littleEndian);
   if (levels <= 0 || levels > 16) throw new Error(`Implausible tree depth ${levels}`);
   const sizes = [];
-  for (let i = 0; i < levels; i++) sizes.push(view2.getInt32(8 + 4 * i, littleEndian));
+  for (let i = 0; i < levels; i++) sizes.push(view.getInt32(8 + 4 * i, littleEndian));
   let pos = 8 + 4 * levels;
   const readNode = (level) => {
     const size = sizes[level];
     if (pos + size + 4 > buf.byteLength) throw new Error("Tree runs past the end of its item");
     const bytes = buf.subarray(pos, pos + size);
     pos += size;
-    const nChildren = view2.getInt32(pos, littleEndian);
+    const nChildren = view.getInt32(pos, littleEndian);
     pos += 4;
     const children = [];
     if (level + 1 < levels) {
@@ -374,6 +378,7 @@ function parseTree(buf) {
 
 // src/heka.ts
 var DATA_FORMATS = ["int16", "int32", "real32", "real64"];
+var BYTES_PER_SAMPLE = { int16: 2, int32: 4, real32: 4, real64: 8 };
 var RECORDING_MODES = [
   "InOut",
   "OnCell",
@@ -400,16 +405,20 @@ async function readBundleHeader(src) {
   }
   const version = fixedString(h, 8, 32);
   const littleEndian = signature === "DAT2" ? h[52] !== 0 : false;
-  const view2 = new DataView(h.buffer, h.byteOffset, h.byteLength);
-  const refused = signature === "DAT2" ? newerLayout(version, view2.getInt32(56, littleEndian)) : null;
+  const view = new DataView(h.buffer, h.byteOffset, h.byteLength);
+  const refused = signature === "DAT2" ? newerLayout(version, view.getInt32(56, littleEndian)) : null;
   if (refused) throw new Error(refused);
   const items = [];
   for (let i = 0; i < 12; i++) {
     const o = 64 + 16 * i;
-    const start = view2.getInt32(o, littleEndian);
-    const length = view2.getInt32(o + 4, littleEndian);
+    const start = view.getInt32(o, littleEndian);
+    const length = view.getInt32(o + 4, littleEndian);
     const extension = fixedString(h, o + 8, 8);
     if (length > 0 && extension) items.push({ extension, start, length });
+  }
+  const end = Math.max(0, ...items.map((i) => i.start + i.length));
+  if (signature === "DAT2" && end > src.size) {
+    throw new Error(`This PatchMaster file is cut short: its header lists parts up to byte ${end}, and it has ${src.size}. What says how to read the samples is at the end of such a file, so it cannot be converted; look for a whole copy of it.`);
   }
   return { signature, version, littleEndian, items };
 }
@@ -456,6 +465,7 @@ var Tr = {
   AmplIndex: 69,
   DataFormat: 70,
   DataScaler: 72,
+  TimeOffset: 80,
   ZeroData: 88,
   YUnit: 96,
   XInterval: 104,
@@ -485,6 +495,7 @@ function toTrace(node, le, index) {
     zeroData: r.f64(Tr.ZeroData) ?? 0,
     xInterval: r.f64(Tr.XInterval) ?? NaN,
     xStart: r.f64(Tr.XStart) ?? 0,
+    timeOffset: r.f64(Tr.TimeOffset) ?? 0,
     xUnit: r.str(Tr.XUnit, 8),
     yUnit: r.str(Tr.YUnit, 8),
     interleaveSize: r.i32(Tr.InterleaveSize) ?? 0,
@@ -559,9 +570,11 @@ var JAN_FIRST_1990 = 1580970496;
 var MAC_BASE = 9561652096;
 var WINDOWS_TO_UNIX = 11644473600;
 function acquisitionClock(stored) {
-  let t = stored - JAN_FIRST_1990;
-  if (t < 0) t += 4294967296;
-  return new Date((t + MAC_BASE - WINDOWS_TO_UNIX) * 1e3).toISOString().replace("Z", "");
+  return new Date((clockSeconds(stored) + MAC_BASE - WINDOWS_TO_UNIX) * 1e3).toISOString().replace("Z", "");
+}
+function clockSeconds(stored) {
+  const t = stored - JAN_FIRST_1990;
+  return t < 0 ? t + 4294967296 : t;
 }
 
 // src/hekaAmp.ts
@@ -703,7 +716,7 @@ function parseAmplifierState(bytes, littleEndian) {
     codes
   };
 }
-var stateIsValid = (s) => s !== null && s.mode !== null && s.mode !== "NoMode";
+var stateIsValid = (s) => s !== null && s.mode !== null && s.mode !== "NoMode" && /^[ -~]*$/.test(s.stateVersion);
 function parseAmpTree(item) {
   const { root, littleEndian: le } = parseTree(item);
   return {
@@ -765,13 +778,14 @@ function stateFor(seriesRecord, littleEndian, amplIndex, ampTree) {
     if (states.length === 1 && stateIsValid(states[0].state)) {
       return { state: states[0].state, source: `.amp tree, series ${want}, state ${amplIndex}` };
     }
+    if (want !== 0) return null;
   }
   const embedded = parseAmplifierState(seriesRecord.subarray(Se2.AmplifierState), littleEndian);
   return stateIsValid(embedded) ? { state: embedded, source: "pulsed tree, series record (SeAmplifierState)" } : null;
 }
 
 // src/datAmp.ts
-var BRIDGE_ASSUMPTION = `ASSUMED, not stated by HEKA: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: "Rs Comp becomes a 'bridge' adjustment"), and that sRsValue is the resistance compensated, in ohms (HEKA's notes name the field and do not define it; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Confirmed on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) the value written is 95 percent of the stored series resistance, and he confirms the bridge was set to 95 percent (2026-12-18, from memory, not from a written note). Not checked on another amplifier or PatchMaster version.`;
+var BRIDGE_ASSUMPTION = `ASSUMED: that in current clamp the amplifier's Rs compensation is the bridge (HEKA's EPC 10 USB manual: "Rs Comp becomes a 'bridge' adjustment"), and that sRsValue is the resistance compensated, in ohms (HEKA's format notes name the field and do not define it; its PatchMaster manual of June 2023 defines the trace's value of the same name as "Compensated Series resistance value"; in voltage-clamp recordings with the compensation on it is sRsFraction / sGSeries to within 0.4 percent). Consistent on one rig: in Tony DeFazio's EPC 10 recordings of March 2020 (PatchMaster v2x90.1) where it is not 0 the value written is 95 percent of the stored series resistance in the series looked at (how many was not recorded), and the experimenter remembers 95 percent as the bridge setting (2026-12-18; there is no written note). In one public file from another amplifier, HEKA's FMN_DemoData.dat (PatchMaster Next 1.5.0), it is sRsFraction / sGSeries too, and nobody has said what was set.`;
 function standardFields(type, found, trace) {
   if (!found) return [];
   const s = found.state;
@@ -857,7 +871,7 @@ function readAmplifiers(bytes, heka, ampFile = null) {
   return {
     deviceDescription: [
       `Patch-clamp amplifier(s) as driven by PatchMaster ${heka.version}.${name ? ` PatchMaster names the amplifier "${name}".` : ""}`,
-      `Where PatchMaster stored an amplifier state for a series, the liquid junction potential, pipette offset, holding potential, C-fast amplitudes and time constant, and filter bandwidth are fields of the series (ndx-roundtrip extension), and the whole state is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
+      `Where PatchMaster stored an amplifier state for a series, the liquid junction potential and pipette offset are fields of the series (ndx-roundtrip extension), and in voltage clamp also the holding potential, the C-fast amplitudes and time constant, and the filter bandwidth, and the whole state is decoded in the "amplifier" entry of that series' comments (JSON; a series without one says so there): HEKA's field names, SI units in the names, among them the liquid junction potential (vLiquidJunction_V), the pipette offset (vpOffset_V), the holding (vHold_V, ccIHold_A), the filters and the compensations with whether each is on.`,
       `In NWB's own fields: gain (sCurrentGain, V/A, voltage clamp), capacitance_slow and whole_cell_capacitance_comp (both the trace's C-slow, the same value; 0 means none applied), whole_cell_series_resistance_comp (1/G-series, only when C-slow is not 0), resistance_comp_correction (100 x sRsFraction; 0 when the compensation is off), capacitance_fast (sCFastAmp1 + sCFastAmp2, the amplifier's C-Fast Total: the sum of the unfiltered and the filtered C-fast amplitude, as HEKA's EPC 10 USB manual defines it; the two amplitudes and the time constant are also written apart, as capacitance_fast_amplitude_1, _2 and capacitance_fast_tau), bias_current (sCCIHold, current clamp), capacitance_compensation (current clamp: sCFastAmp1 + sCFastAmp2 when sCCCFastOn is set; left out when it is not), bridge_balance (current clamp: sRsValue when sRsOn is set, 0 when it is not).`,
       `bridge_balance rests on a reading HEKA does not state. ${BRIDGE_ASSUMPTION} The stored sRsValue, sRsFraction and sGSeries are in each series' comments.`,
       `Not written, because the file holds no value known to mean that: resistance_comp_bandwidth, resistance_comp_prediction, gain in current clamp.`,
@@ -880,7 +894,7 @@ function readAmplifiers(bytes, heka, ampFile = null) {
 }
 
 // src/dat.ts
-var BYTES = { int16: 2, int32: 4, real32: 4, real64: 8 };
+var isTime = (stamp) => Number.isFinite(stamp) && stamp >= 86400;
 var extensionOf = (name) => (/\.[^.]+$/.exec(name)?.[0] ?? "").toLowerCase();
 function isUnbundledDat(bytes) {
   if (bytes.byteLength < 256) return false;
@@ -903,9 +917,11 @@ async function planDat(bytes, companions = []) {
   const heka = await openHeka(bufferSource(bytes), pul ? { pul: bufferSource(pul) } : {});
   const traces = [];
   let sweepNumber = 0;
-  let startStamp = Infinity;
+  let earliest = null;
   for (const group of heka.groups) for (const series of group.series) for (const sweep of series.sweeps) {
-    if (Number.isFinite(sweep.time)) startStamp = Math.min(startStamp, sweep.time);
+    const stampFrom = isTime(sweep.time) ? "sweep" : isTime(series.time) ? "series" : "not set";
+    const stamp = stampFrom === "series" ? series.time : sweep.time;
+    if (stampFrom !== "not set" && (earliest === null || clockSeconds(stamp) < clockSeconds(earliest))) earliest = stamp;
     for (const trace of sweep.traces) {
       const name = `g${group.index}_s${series.index}_sw${sweep.index}_t${trace.index}`;
       const interleaved = trace.interleaveSize > 0;
@@ -916,10 +932,12 @@ async function planDat(bytes, companions = []) {
         sweep,
         trace,
         sweepNumber,
+        stamp,
+        stampFrom,
         segment: {
           path: `/acquisition/${name}/data`,
           offset: trace.dataOffset,
-          bytesPerSample: BYTES[trace.dataFormat],
+          bytesPerSample: BYTES_PER_SAMPLE[trace.dataFormat],
           count: trace.dataPoints,
           littleEndian: heka.littleEndian,
           ...interleaved ? { blockBytes: trace.interleaveSize, blockSkip: trace.interleaveSkip } : {}
@@ -928,10 +946,16 @@ async function planDat(bytes, companions = []) {
     }
     sweepNumber++;
   }
-  if (!Number.isFinite(startStamp)) throw new Error("No sweep in the file has a time stamp");
-  return { heka, traces, start: acquisitionClock(startStamp), startStamp, unbundled, ampFile: unbundled ? beside(".amp") : null };
+  return { heka, traces, start: earliest === null ? null : acquisitionClock(earliest), startStamp: earliest ?? 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
 }
 var DTYPE = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
+function madeHow(t, littleEndian) {
+  const r = t.trace.record;
+  if (r.byteLength < 66) return { isLeak: false, isVirtual: false, leakTraces: 0, averageCount: 0 };
+  const v = new DataView(r.buffer, r.byteOffset, r.byteLength), kind = v.getUint16(64, littleEndian);
+  const isLeak = (kind & 2) !== 0;
+  return { isLeak, isVirtual: (kind & 4) !== 0, leakTraces: isLeak ? 0 : v.getInt32(60, littleEndian), averageCount: v.getInt32(52, littleEndian) };
+}
 function kindOf(t) {
   const { yUnit, recordingMode, amplIndex } = t.trace;
   const unit = yUnit === "V" ? "volts" : yUnit === "A" ? "amperes" : yUnit || "unknown";
@@ -957,26 +981,53 @@ function undescribed(plan, size) {
   }
   return { before, between, after, afterStart };
 }
+function oddClock(plan) {
+  const timed = plan.traces.filter((t) => t.stampFrom !== "not set");
+  if (!timed.length) return [];
+  const clocks = timed.map((t) => acquisitionClock(t.stamp)), last = clocks.reduce((a, b) => b > a ? b : a);
+  const early = new Set(timed.filter((_, i) => clocks[i] < "1980").map((t) => t.sweepNumber)).size;
+  const days = (Date.parse(last + "Z") - Date.parse(plan.start + "Z")) / 864e5;
+  return [
+    ...early ? [`${early} sweep(s) have a clock time before 1980 (the earliest is ${plan.start.slice(0, 10)}), which cannot be right. It is written as the file gives it.`] : [],
+    ...days > 366 ? [`The sweeps' clock times run from ${plan.start.slice(0, 10)} to ${last.slice(0, 10)}: recordings of different days in one file, or a clock that was wrong. The NWB file's session starts at the earliest.`] : []
+  ];
+}
 function datSeries(plan, bytes) {
   const { heka } = plan;
   const amps = readAmplifiers(bytes, heka, plan.ampFile);
   const u = plan.unbundled ? undescribed(plan, bytes.byteLength) : null;
   const lost = u ? u.after > 0 ? `${u.after} bytes at the end of the .dat (from byte ${u.afterStart}) are in no trace the .pul describes: PatchMaster wrote them after it last saved its trees. They are kept as bytes in /general/original_file/residual and are not presented as a series, because no file of the recording says how they are laid out, scaled or timed.` : "Every byte of the .dat after its first described sample is in a trace the .pul describes." : "";
+  const sweepsFrom = (from) => new Set(plan.traces.filter((t) => t.stampFrom === from).map((t) => t.sweepNumber)).size;
+  const bySeries = sweepsFrom("series"), untimed = sweepsFrom("not set");
+  const remarks = [
+    ...bySeries ? [`${bySeries} sweep(s) have no clock time of their own in the file. Each is given the time of the series it is in, so the sweeps of such a series share one start.`] : [],
+    ...untimed ? [`${untimed} sweep(s) have no clock time in the file, nor has their series: their start times mean nothing.`] : [],
+    ...oddClock(plan)
+  ];
+  const zeroed = plan.traces.filter((t) => t.trace.zeroData !== 0).length;
+  const zeroNote = zeroed ? `PatchMaster stored a zero offset for ${zeroed} of the ${plan.traces.length} traces. It is given in the series' comments (zeroData_not_applied, in the trace's unit) and is not subtracted from the samples. PatchMaster subtracts it on its screen and in its exports when "Subtract Zero Offset" is on, so its numbers can differ from these by that amount.` : "";
+  const how = new Map(plan.traces.map((t) => [t, madeHow(t, heka.littleEndian)]));
+  const count = (f) => [...how.values()].filter(f).length;
+  const leaks = count((h) => h.isLeak), subtracted = count((h) => h.leakTraces > 0);
+  const leakNote = [
+    ...subtracted ? [`${subtracted} of the ${plan.traces.length} traces were leak-subtracted by PatchMaster before it stored them (leakTraces_subtractedByPatchMaster in the series' comments). Do not subtract the leak again.`] : [],
+    ...leaks ? [`${leaks} of the series are leak responses, not responses to the protocol: the series' description says so.`] : []
+  ].join(" ");
   const amplifiers = [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b);
   return {
     format: plan.unbundled ? "patchmaster-unbundled" : "patchmaster-bundle",
-    summary: plan.unbundled ? `PatchMaster ${heka.version} recording that PatchMaster did not finish (its trees are separate files), ${heka.groups.length} group(s), ${plan.traces.length} trace(s) described by its .pul. ${lost}` : `PatchMaster ${heka.version} recording, ${heka.groups.length} group(s), ${plan.traces.length} trace(s).`,
+    summary: plan.unbundled ? `PatchMaster ${heka.version} recording that PatchMaster did not finish (its trees are separate files), ${heka.groups.length} group(s), ${plan.traces.length} trace(s) described by its .pul. ${lost}${remarks.length ? " " + remarks.join(" ") : ""}` : `PatchMaster ${heka.version} recording, ${heka.groups.length} group(s), ${plan.traces.length} trace(s).${remarks.length ? " " + remarks.join(" ") : ""}`,
     start: plan.start,
     deviceDescription: plan.unbundled ? `${amps.deviceDescription} In this recording PatchMaster's trees are separate files: their bytes are in the CompanionFile groups of /general/original_file, verbatim, and not in its residual.${plan.ampFile ? "" : " No amplifier tree (.amp) was among the files: an amplifier state is taken only from a series record."}` : amps.deviceDescription,
     electrodes: amplifiers.map((n) => ({ name: `electrode_${n}`, description: `PatchMaster amplifier ${n}` })),
     series: plan.traces.map((t) => {
       const { trace, series, sweep, group } = t;
-      const kind = kindOf(t);
+      const kind = kindOf(t), h = how.get(t);
       return {
         name: t.name,
         type: kind.type,
         unit: kind.unit,
-        description: `PatchMaster group ${group.index} "${group.label}", series ${series.index} "${series.label}", sweep ${sweep.index}, trace ${trace.index} "${trace.label}"`,
+        description: `PatchMaster group ${group.index} "${group.label}", series ${series.index} "${series.label}", sweep ${sweep.index}, trace ${trace.index} "${trace.label}"${h.isLeak ? ". A leak response, recorded for leak subtraction: not the response to the protocol" : ""}${h.isVirtual ? ". Computed by PatchMaster, not recorded" : ""}`,
         // what the trace record says about itself, as stored: not applied to the samples
         comments: {
           recordingMode: trace.recordingMode,
@@ -984,13 +1035,17 @@ function datSeries(plan, bytes) {
           adcChannel: trace.adcChannel,
           dataFormat: trace.dataFormat,
           dataScaler: trace.dataScaler,
-          zeroData: trace.zeroData,
+          zeroData_not_applied: trace.zeroData,
           xStart_s: trace.xStart,
+          timeOffset_s_not_applied: trace.timeOffset,
           bandwidth_Hz: trace.bandwidth,
+          ...h.leakTraces > 0 ? { leakTraces_subtractedByPatchMaster: h.leakTraces } : {},
+          ...h.averageCount > 1 ? { averageCount: h.averageCount } : {},
           cSlow_F: trace.cSlow,
           rsValue_ohm: trace.rsValue,
           holding: trace.holding,
           sweepTime_stamp: sweep.time,
+          ...t.stampFrom === "sweep" ? {} : { startTimeFrom: t.stampFrom === "series" ? "the series' time: the sweep's own was not set" : "nothing: neither the sweep nor its series has a time" },
           sweepTimer_s: sweep.timer,
           temperature: sweep.temperature,
           seriesComment: series.comment,
@@ -1000,14 +1055,15 @@ function datSeries(plan, bytes) {
         dtype: DTYPE[trace.dataFormat],
         conversion: trace.dataScaler,
         offset: 0,
-        startingTime: sweep.time - plan.startStamp + trace.xStart,
+        startingTime: (t.stampFrom === "not set" ? 0 : clockSeconds(t.stamp) - clockSeconds(plan.startStamp)) + trace.xStart,
         rate: 1 / trace.xInterval,
         segment: t.segment,
         settings: amps.settings(kind.type, t),
         extra: (g) => amps.write(g, kind.type, t)
       };
     }),
-    ...u ? { notes: [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] } : {},
+    remarks,
+    notes: [...remarks, ...zeroNote ? [zeroNote] : [], ...leakNote ? [leakNote] : [], ...u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : []],
     residualNote: plan.unbundled ? "the .dat's header and every byte of it that is in no trace the .pul describes" : "the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them"
   };
 }
@@ -26131,9 +26187,9 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
     stringToUTF8(str, ret, size);
     return ret;
   };
-  var initRandomFill = () => (view2) => crypto.getRandomValues(view2);
-  var randomFill = (view2) => {
-    (randomFill = initRandomFill())(view2);
+  var initRandomFill = () => (view) => crypto.getRandomValues(view);
+  var randomFill = (view) => {
+    (randomFill = initRandomFill())(view);
   };
   var PATH_FS = { resolve: (...args) => {
     var resolvedPath = "", resolvedAbsolute = false;
@@ -30137,10 +30193,10 @@ ${e}`);
   __emval_invoke_i64.sig = "jppppp";
   var __emval_new_array = () => Emval.toHandle([]);
   __emval_new_array.sig = "p";
-  var __emval_new_array_from_memory_view = (view2) => {
-    view2 = Emval.toValue(view2);
-    var a = new Array(view2.length);
-    for (var i2 = 0; i2 < view2.length; i2++) a[i2] = view2[i2];
+  var __emval_new_array_from_memory_view = (view) => {
+    view = Emval.toValue(view);
+    var a = new Array(view.length);
+    for (var i2 = 0; i2 < view.length; i2++) a[i2] = view[i2];
     return Emval.toHandle(a);
   };
   __emval_new_array_from_memory_view.sig = "pp";
@@ -32446,7 +32502,10 @@ function clock(date, ms) {
 function sweepsOf(b, v, L, nch, raw, flags) {
   const { dataStart, dataSamples, bytesPerSample } = L;
   const available = Math.min(dataSamples, Math.max(0, Math.floor((b.byteLength - dataStart) / bytesPerSample)));
-  if (available < dataSamples) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
+  const cutShort = available < dataSamples;
+  const fixed = (raw.mode === 5 || raw.mode === 2 || raw.mode === 4) && raw.perEpisode > 0 && raw.perEpisode % nch === 0;
+  const statedSweep = fixed ? raw.perEpisode / nch : null;
+  if (cutShort) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
   const tick = (raw.synchUnitUs > 0 ? raw.synchUnitUs : raw.sampleIntervalUs) / 1e6;
   if (raw.synchCount > 0 && raw.synchStart + raw.synchCount * 8 <= b.byteLength) {
     const sweeps = [];
@@ -32463,23 +32522,24 @@ function sweepsOf(b, v, L, nch, raw, flags) {
       at += length;
     }
     if (at < available) flags.push(`${available - at} samples after the last sweep of the synch array are not made into series; they are kept verbatim.`);
-    return { sweeps, sweepSource: "synch array" };
+    return { sweeps, sweepSource: "synch array", statedSweep };
   }
-  const fixed = raw.mode === 5 || raw.mode === 2 || raw.mode === 4;
-  if (fixed && raw.perEpisode > 0 && raw.perEpisode % nch === 0 && available >= raw.perEpisode && available % raw.perEpisode === 0) {
-    const n = available / raw.perEpisode;
+  const lostSynch = raw.synchCount > 0;
+  if (fixed && available >= raw.perEpisode && (available % raw.perEpisode === 0 || cutShort && dataSamples % raw.perEpisode === 0)) {
+    const n = Math.floor(available / raw.perEpisode), over = available - n * raw.perEpisode;
+    if (over > 0) flags.push(`The last ${over} samples are part of a sweep the file does not hold whole; they are kept verbatim and are in no series.`);
     if (n !== raw.episodes) flags.push(`The header says ${raw.episodes} sweeps; the data hold ${n} of the stated length.`);
-    if (n > 1) flags.push("The file has no synch array, so it does not say when each sweep after the first began. Their start times here place the sweeps end to end, which is not when they were recorded.");
+    if (n > 1) flags.push(`${lostSynch ? "The file's synch array is cut off" : "The file has no synch array"}, so it does not say when each sweep after the first began. Their start times here place the sweeps end to end, which is not when they were recorded.`);
     const sweeps = Array.from({ length: n }, (_, i) => ({
       index: i + 1,
       offset: dataStart + i * raw.perEpisode * bytesPerSample,
       samples: raw.perEpisode / nch,
       start: i === 0 ? 0 : null
     }));
-    return { sweeps, sweepSource: "sweep length" };
+    return { sweeps, sweepSource: "sweep length", statedSweep };
   }
   if (available % nch !== 0) flags.push(`The data hold ${available} samples, not a whole number of ${nch} channels; the remainder stays with the bytes kept verbatim.`);
-  return { sweeps: [{ index: 1, offset: dataStart, samples: Math.floor(available / nch), start: 0 }], sweepSource: "one sweep" };
+  return { sweeps: [{ index: 1, offset: dataStart, samples: Math.floor(available / nch), start: 0 }], sweepSource: "one sweep", statedSweep };
 }
 function scale(range, resolution, c, float) {
   if (float) return { factor: 1, offset: 0 };
@@ -32561,9 +32621,10 @@ function readV1(b, v) {
     for (let k = 0; k < tagCount; k++) tags.push({ time: i32(tagStart + 64 * k) * tagTick, comment: text(b, tagStart + 64 * k + 4, 56), type: i16(tagStart + 64 * k + 60) });
   }
   return {
+    // nAlternateDACOutputState, the first field of the header's group on alternating episodic mode
     dacs,
     userList,
-    alternating: false,
+    alternating: extended && i16(5876) !== 0,
     tags,
     version: 1,
     versionText,
@@ -32595,10 +32656,10 @@ function readV2(b, v) {
   if (!inFile(adcs) || adcs.count < 1 || adcs.size < 82) throw new Error("ABF 2 file with no ADC section");
   const names = [""];
   if (inFile(strings, 1) && strings.count > 0 && latin(b.subarray(strings.start, strings.start + 4)) === "SSCH") {
-    const end = Math.min(b.byteLength, strings.start + strings.size);
-    for (let at = strings.start + 44; at < end; ) {
+    const end2 = Math.min(b.byteLength, strings.start + strings.size);
+    for (let at = strings.start + 44; at < end2; ) {
       let z = at;
-      while (z < end && b[z] !== 0) z++;
+      while (z < end2 && b[z] !== 0) z++;
       names.push(latin(b.subarray(at, z)).trim());
       at = z + 1;
     }
@@ -32699,6 +32760,9 @@ function readV2(b, v) {
       tags.push({ time: v.getInt32(a, true) * tagTick, comment: text(b, a + 4, 56), type: v.getInt16(a + 60, true) });
     }
   }
+  const listed = [76, 92, 108, 124, 140, 156, 172, 188, 204, 220, 236, 252, 268, 284, 300, 316, 332, 348].map(section);
+  const end = Math.max(...listed.filter((s) => s.start > 0 && s.count > 0).map((s) => s.start + s.size * s.count));
+  if (end > b.byteLength && data.start + data.size * data.count <= b.byteLength) flags.push(`The header lists parts up to byte ${end} and the file has ${b.byteLength}: the file is cut short after its samples.`);
   const ver = [7, 6, 5, 4].map((o) => b[o]).join(".");
   const creator = `${name(v.getUint32(60, true))} ${[59, 58, 57, 56].map((o) => b[o]).join(".")}`.trim();
   return {
@@ -32754,6 +32818,7 @@ function commandOf(abf, d) {
   if (abf.mode !== 5) return { why: "the recording is not episodic stimulation" };
   const samples = abf.sweeps[0]?.samples ?? 0;
   if (samples === 0 || abf.sweeps.some((s) => s.samples !== samples)) return { why: "the sweeps are not all of one length" };
+  if (abf.statedSweep !== null && abf.statedSweep !== samples) return { why: `the sweep holds ${samples} samples of each channel and the protocol's has ${abf.statedSweep}` };
   if (abf.userList) return { why: "a user list varies the protocol from sweep to sweep, so the epoch table alone is not the command" };
   if (abf.alternating) return { why: "the protocol alternates its outputs between sweeps" };
   const other = d.epochs.find((e) => e.type !== 1);
@@ -32817,6 +32882,7 @@ function planAbf(bytes) {
   let cursor = 0;
   for (const sweep of abf.sweeps) {
     const known = sweep.start !== null;
+    const part = abf.sweeps.length === 1 && abf.statedSweep !== null && sweep.samples < abf.statedSweep;
     const startingTime = sweep.start ?? cursor;
     cursor = startingTime + sweep.samples * abf.dt;
     for (const c of abf.channels) {
@@ -32826,7 +32892,7 @@ function planAbf(bytes) {
         name,
         type,
         unit: si.unit,
-        description: `${abf.sweeps.length > 1 ? `Sweep ${sweep.index} of ${abf.sweeps.length}` : "The whole recording"}, channel ${c.index} "${c.name}" (ADC ${c.adc}), ${modeName(abf.mode)}.${known ? "" : " The file does not say when this sweep began: its start time places it straight after the sweep before."}`,
+        description: `${abf.sweeps.length > 1 ? `Sweep ${sweep.index} of ${abf.sweeps.length}` : part ? "Part of the first sweep, which is all the file holds" : "The whole recording"}, channel ${c.index} "${c.name}" (ADC ${c.adc}), ${modeName(abf.mode)}.${known ? "" : " The file does not say when this sweep began: its start time places it straight after the sweep before."}`,
         comments: {
           unitAsStored: c.unit,
           startTimeFromFile: known,
@@ -32963,7 +33029,7 @@ function planAbf(bytes) {
 
 // src/nwb.ts
 var TOOL = "nwb-roundtrip";
-var VERSION = "0.7.0";
+var VERSION = "0.7.1";
 var NDX = "ndx-roundtrip";
 var REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 var ORIGINAL = "general/original_file";
@@ -33050,6 +33116,7 @@ function refusePerson(opts, electrodes) {
   return null;
 }
 async function planOf(bytes, companions = []) {
+  if (bytes.byteLength === 0) throw new Error("the file is empty");
   if (isAbf(bytes)) {
     if (companions.length) throw new Error(`an ABF recording is one file: ${companions.map((c) => c.name).join(", ")} cannot be converted with it`);
     return planAbf(bytes).plan;
@@ -33113,7 +33180,8 @@ async function toNwb(bytes, out, opts) {
     rebuiltSha256,
     start: start + (opts.utcOffset ?? ""),
     startFromFile,
-    companions: map.companions ?? []
+    companions: map.companions ?? [],
+    remarks: plan.remarks ?? []
   };
 }
 function writeFile(f, plan, bytes, map, opts, start, startFromFile) {
@@ -33365,7 +33433,7 @@ async function nwbToOriginal(path) {
       const v = d.value;
       if (v.BYTES_PER_ELEMENT !== s.bytesPerSample || v.length !== s.count) throw new Error(`${path}: ${s.path} holds ${v.length} samples of ${v.BYTES_PER_ELEMENT} bytes, not ${s.count} of ${s.bytesPerSample}`);
       return swapped(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), s.bytesPerSample, s.littleEndian);
-    });
+    }, map.residual);
     return { name: map.original.name, bytes, map, companions };
   } finally {
     f.close();
@@ -33375,16 +33443,18 @@ async function nwbToOriginal(path) {
 // src/page.ts
 var COLUMNS = 320;
 var BINS = 240;
-var view = (bytes, dtype) => {
-  const b = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  return dtype === "<h" ? new Int16Array(b) : dtype === "<i" ? new Int32Array(b) : dtype === "<f" ? new Float32Array(b) : new Float64Array(b);
-};
 function display(unit) {
   if (unit === "volts") return { unit: "mV", factor: 1e3 };
   if (unit === "amperes") return { unit: "pA", factor: 1e12 };
   return { unit, factor: 1 };
 }
-function envelope(label, values, conversion, offset, unit, rate) {
+var SWEEPS = 40;
+function familyOf(series) {
+  const key = (s) => [s.type, s.unit, s.rate, s.segment.count, s.electrode ?? ""].join("|");
+  return series.length ? series.filter((s) => key(s) === key(series[0])).slice(0, SWEEPS) : [];
+}
+var labelOf = (names) => names.length > 1 ? `${names[0]} to ${names[names.length - 1]} (${names.length} sweeps)` : names[0] ?? "";
+function envelope(values, conversion, offset, unit) {
   const d = display(unit);
   const lo = [], hi = [];
   const n = values.length;
@@ -33401,12 +33471,16 @@ function envelope(label, values, conversion, offset, unit, rate) {
     lo.push(a === Infinity ? NaN : a);
     hi.push(b === -Infinity ? NaN : b);
   }
-  return { label, unit: d.unit, seconds: n / rate, lo, hi };
+  return { lo, hi };
 }
-function traceFromBytes(file, s) {
-  const seg = s.segment;
-  const native = swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian);
-  return envelope(s.name, view(native, s.dtype), s.conversion, s.offset, s.unit, s.rate);
+function traceFromBytes(file, family) {
+  if (!family.length) return null;
+  const sweeps = family.map((s) => {
+    const seg = s.segment;
+    return envelope(asTyped(swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian), s.dtype), s.conversion, s.offset, s.unit);
+  });
+  const first = family[0];
+  return { label: labelOf(family.map((s) => s.name)), unit: display(first.unit).unit, seconds: first.segment.count / first.rate, sweeps };
 }
 function stripOf(size, segments) {
   const samples = new Float64Array(BINS);
@@ -33424,7 +33498,7 @@ function stripOf(size, segments) {
   return Array.from(samples, (x) => Math.min(1, x / per));
 }
 var kindOf2 = (s) => `${s.type} in ${s.unit}, ${s.dtype === "<h" ? "16-bit integers" : s.dtype === "<i" ? "32-bit integers" : s.dtype === "<f" ? "32-bit floats" : "64-bit floats"}, ${+s.rate.toPrecision(7)} Hz`;
-function readNwb(path, first) {
+function readNwb(path, family) {
   const f = new hdf5_hl_default.File(path, "r");
   try {
     const tree = [];
@@ -33433,7 +33507,9 @@ function readNwb(path, first) {
     const acq = group("acquisition");
     if (acq) {
       const names = keys(acq);
-      tree.push({ path: "/acquisition", what: `${names.length} series of recorded samples, stored as the original stored them` });
+      const typeOf2 = (n) => String(f.get(`acquisition/${n}`).attrs.neurodata_type?.value);
+      const tags = names.filter((n) => typeOf2(n) === "AnnotationSeries");
+      tree.push({ path: "/acquisition", what: `${names.length - tags.length} series of recorded samples, stored as the original stored them${tags.length ? ", and the tags the experimenter typed" : ""}` });
       for (const n of names.slice(0, 3)) {
         const d = f.get(`acquisition/${n}/data`);
         const type = f.get(`acquisition/${n}`).attrs.neurodata_type?.value;
@@ -33444,7 +33520,8 @@ function readNwb(path, first) {
     const stim = group("stimulus/presentation");
     if (stim && keys(stim).length) tree.push({ path: "/stimulus/presentation", what: `${keys(stim).length} command series made from the protocol, marked as made` });
     const icephys = group("general/intracellular_ephys");
-    if (icephys) tree.push({ path: "/general/intracellular_ephys", what: `${keys(icephys).filter((k) => k !== "filtering").length} electrode(s) and the amplifier settings` });
+    const electrodes = icephys ? keys(icephys).filter((k) => icephys.get(k).attrs?.neurodata_type?.value === "IntracellularElectrode").length : 0;
+    if (icephys && electrodes) tree.push({ path: "/general/intracellular_ephys", what: `${electrodes} electrode(s)` });
     const o = group("general/original_file");
     if (o) {
       const residual = o.get("residual");
@@ -33459,14 +33536,18 @@ function readNwb(path, first) {
     const spec = group("specifications");
     if (spec) tree.push({ path: "/specifications", what: `the definitions of ${keys(spec).join(" and ")}, so the file explains itself` });
     let trace = null;
-    if (first) {
-      const d = f.get(`acquisition/${first}/data`);
-      const t = f.get(`acquisition/${first}/starting_time`);
-      if (d && t) {
-        const a = d.attrs;
-        trace = envelope(first, d.value, Number(a.conversion?.value ?? 1), Number(a.offset?.value ?? 0), String(a.unit?.value), Number(t.attrs.rate.value));
-      }
+    const sweeps = [];
+    let unit = "", seconds = 0;
+    for (const name of family) {
+      const d = f.get(`acquisition/${name}/data`);
+      const t = f.get(`acquisition/${name}/starting_time`);
+      if (!d || !t) continue;
+      const a = d.attrs, values = d.value;
+      unit = display(String(a.unit?.value)).unit;
+      seconds = values.length / Number(t.attrs.rate.value);
+      sweeps.push(envelope(values, Number(a.conversion?.value ?? 1), Number(a.offset?.value ?? 0), String(a.unit?.value)));
     }
+    if (sweeps.length) trace = { label: labelOf(family), unit, seconds, sweeps };
     const start = String(f.get("session_start_time").value);
     return { tree, trace, start };
   } finally {
@@ -33532,8 +33613,8 @@ async function handle(req, say) {
       companions: beside.companions
     });
     say("Reading the NWB file back");
-    const first = plan.series[0];
-    const read = readNwb(out, first?.name);
+    const family = familyOf(plan.series);
+    const read = readNwb(out, family.map((s) => s.name));
     const nwbBytes = readFile(out);
     say("Rebuilding the original from the NWB file alone");
     const back = await nwbToOriginal(out);
@@ -33564,7 +33645,7 @@ async function handle(req, say) {
         companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
         notTaken: beside.notTaken,
         strip: stripOf(bytes.byteLength, segments),
-        trace: first ? traceFromBytes(bytes, first) : null
+        trace: traceFromBytes(bytes, family)
       },
       nwb: {
         size: nwbBytes.byteLength,
@@ -33581,7 +33662,7 @@ async function handle(req, say) {
         same: differing === 0,
         differing,
         strip: stripOf(back.bytes.byteLength, back.map.segments),
-        trace: first ? traceFromBytes(back.bytes, first) : null,
+        trace: traceFromBytes(back.bytes, family),
         companions: back.companions.map((c) => {
           const given = beside.companions.find((g) => g.name === c.name);
           return { name: c.name, size: c.bytes.byteLength, same: !!given && sha256(given.bytes) === sha256(c.bytes) };

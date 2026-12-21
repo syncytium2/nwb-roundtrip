@@ -4,7 +4,7 @@
 // wants one series out of dozens. So the readers never ask for the file as one
 // buffer: they read the small index trees once and then fetch each trace's
 // samples when asked. In the browser that is `File.slice()`; under Node it is
-// a positioned read on a file handle (see src/node/fileSource.ts).
+// a positioned read on a file handle (in cerebro, src/node/fileSource.ts).
 
 export interface ByteSource {
   /** Total size in bytes. */

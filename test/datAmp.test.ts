@@ -138,6 +138,14 @@ describe("which state belongs to a trace", () => {
     expect(f.state.currentGain_V_per_A).toBe(7e9);
     expect(f.source).toMatch(/series record/);
     expect(stateFor(seriesRecord(1, madeState({ mode: 3 })), true, 1, null)).toBeNull();
+    const leftover = madeState({ gain: 7e9 });
+    leftover.set([0x80, 3, 0xff], 0); // no version text: not a state
+    expect(stateFor(seriesRecord(1, leftover), true, 1, null)).toBeNull();
+  });
+
+  it("in the series record beside an .amp tree only when the reference is 0: any other names a state in the tree", () => {
+    expect(stateFor(seriesRecord(0, madeState({ gain: 7e9 })), true, 1, amp)!.state.currentGain_V_per_A).toBe(7e9);
+    expect(stateFor(seriesRecord(3, madeState({ gain: 7e9 })), true, 1, amp)).toBeNull();
   });
 });
 
@@ -193,8 +201,8 @@ describe("the NWB fields", () => {
     // never in voltage clamp
     expect(byName("VoltageClampSeries", { rsOn: 1, rsValue: 8.4e6 }).bridge_balance).toBeUndefined();
     // the Device's description carries the assumption too
-    expect(BRIDGE_ASSUMPTION).toContain("not stated by HEKA");
-    expect(BRIDGE_ASSUMPTION).toContain("Confirmed on one rig");
+    expect(BRIDGE_ASSUMPTION).toMatch(/^ASSUMED: /);
+    expect(BRIDGE_ASSUMPTION).toContain("Consistent on one rig");
   });
 
   it("current clamp: C-fast is the capacitance compensation when the state says it is on, and is left out when not", () => {

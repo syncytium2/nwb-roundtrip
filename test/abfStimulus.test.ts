@@ -15,7 +15,7 @@ const step = (index: number, level: number, levelInc: number, duration: number, 
 const dac = (o: Partial<AbfDac> = {}): AbfDac => ({ dac: 0, name: "Cmd 0", unit: "mV", holding: -70, enabled: true, source: 1, holdsLastLevel: false, epochs: [step(0, -80, 10, 10), step(1, -50, 0, 20, 5)], ...o });
 const layout = (o: Partial<AbfLayout> = {}): AbfLayout => ({
   version: 2, versionText: "2.0.0.0", creator: "", mode: 5, start: null, protocolPath: "", bytesPerSample: 2, float: false, dt: 1e-4, channels: [],
-  sweeps: [1, 2, 3].map((index) => ({ index, offset: 0, samples: 128, start: 0 })), sweepSource: "synch array", dataStart: 0, dataSamples: 0, flags: [],
+  sweeps: [1, 2, 3].map((index) => ({ index, offset: 0, samples: 128, start: 0 })), sweepSource: "synch array", statedSweep: 128, dataStart: 0, dataSamples: 0, flags: [],
   dacs: [], userList: false, alternating: false, tags: [], ...o,
 });
 const runs = (x: Float64Array) => {

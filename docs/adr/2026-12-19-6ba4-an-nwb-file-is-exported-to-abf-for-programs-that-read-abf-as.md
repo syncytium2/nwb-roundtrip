@@ -56,3 +56,16 @@ has to be made from what they say. One file from each of eleven DANDI dandisets 
 - The export does not read NWB's tables of sequential recordings and repetitions, nor subject and electrode details into
   the ABF, which has no fields for them.
 - PatchMaster `.dat` is not written. The page does not offer the export yet.
+
+## Amendments
+
+- 2026-12-19. Three of the eleven files state a unit their numbers cannot be in, not two: 001545 also, in its stimuli.
+- 2026-12-19, version 0.7.1. Samples count as on a 16-bit grid only when no sample moves by more than one part in a million
+  of the largest; until then a command of a few levels could be moved by up to 1.4 pA and called exact (found by a review,
+  in 000934). `--samples floats` is done whenever it is asked for, though it is asked about only when integers would round.
+  The `.json` lists the series left out, and says when the NWB file's starts were not used because sweeps overlap.
+- 2026-12-19, version 0.7.1. A series is taken by what its type is made from, as the schema in the file defines it, so this
+  tool's own types and any lab's are exported. `PatchClampSeries`, which does not say which clamp, is exported too. The check
+  lists the series with pynwb, so that it does not share the exporter's rule.
+- 2026-12-19, version 0.7.1. `tools/export_check.py` also holds each pair of a stimulus and a recording to NWB's
+  IntracellularRecordingsTable, or to their starts, and says how many rest on names alone.

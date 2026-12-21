@@ -18,12 +18,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { residualRanges } from "./byteMap.ts";
-import { acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
+import { OFFSET, START, acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
 import { canPair, layoutOf, type Pair } from "./pairing.ts";
 import { companionsBeside } from "./companions.ts";
 import { exportAbf, type ExportChoices } from "./exportAbf.ts";
 import { readIcephys } from "./nwbRead.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
+
+/** How a report names a format. */
+const FORMAT_NAMES: Record<string, string> = { abf1: "ABF 1", abf2: "ABF 2", "patchmaster-bundle": "PatchMaster, one `.dat`", "patchmaster-unbundled": "PatchMaster, separate files" };
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -83,7 +86,9 @@ const unitsAsStated = lone("--units-as-stated"), linkByName = lone("--link-by-na
 const storedUnits: string[] = [];
 for (let u = flag("--stored-unit"); u !== undefined; u = flag("--stored-unit")) storedUnits.push(u);
 const [command, ...files] = args;
-if (utcOffset !== undefined && !/^[+-]\d\d:\d\d$/.test(utcOffset)) {
+const notKnown = args.find((x) => /^--?[a-zA-Z]/.test(x));
+if (notKnown !== undefined) fail(`there is no option ${notKnown}, or it was given twice; a file of that name is given as ./${notKnown}`);
+if (utcOffset !== undefined && !OFFSET.test(utcOffset)) {
   console.error(`--utc-offset wants the form -05:00, not "${utcOffset}"`);
   process.exit(2);
 }
@@ -104,7 +109,7 @@ if (responseChannel !== undefined) {
 } else if (stimulusCommand !== undefined || stimulusChannel !== undefined) fail("a stimulus wants its response: --response-channel NAME");
 if (unpaired && pairsForAll !== undefined) fail("--unpaired and a pairing cannot both be given");
 if (timeZone !== undefined && !isTimeZone(timeZone)) fail(`--time-zone wants a name such as America/New_York, not "${timeZone}"`);
-if (start !== undefined && !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/.test(start)) {
+if (start !== undefined && !START.test(start)) {
   console.error(`--start wants the form 2021-06-29T14:03:00, not "${start}"`);
   process.exit(2);
 }
@@ -128,7 +133,12 @@ if (command === "export") {
   // as with convert: every file is looked at before anything is written, and an open question in any stops them all
   const look = async (file: string) => {
     const nwb = await readIcephys(file);
-    return { holdsOriginal: nwb.holdsOriginal, ...exportAbf(nwb, { name: basename(file), sha256: sha256(new Uint8Array(readFileSync(file))) }, choices, { name: TOOL, version: VERSION }) };
+    try {
+      return { holdsOriginal: nwb.holdsOriginal, ...exportAbf(nwb, { name: basename(file), sha256: sha256(new Uint8Array(readFileSync(file))) }, choices, { name: TOOL, version: VERSION }) };
+    } catch (e) {
+      if (nwb.holdsOriginal) (e as Error).message += `\n  this NWB file holds its original recording: "${TOOL} restore ${file}" gives that back, byte for byte`;
+      throw e;
+    }
   };
   let open = 0, failed = 0;
   for (const file of files) {
@@ -299,7 +309,7 @@ if (command === "export") {
       if (!conv.startFromFile) console.log(`  the file does not say when it was recorded; start time ${conv.start} as given`);
       else if (start !== undefined) console.log(`  --start was not used: the file says it began ${conv.start}`);
       console.log(`  ${conv.series} series, ${conv.samples} samples; ${conv.residualBytes} bytes of headers and the rest kept verbatim`);
-      for (const a of scanned[i].acceptedAsIs) console.log(`  as it is: ${a}`);
+      for (const a of scanned[i].acceptedAsIs) console.log(`  to know: ${a}`);
       const given = [subject.id && "subject ID", subject.species && "species", subject.sex && "sex", subject.age && "age", cellIds && "cell ID"].filter(Boolean);
       console.log(given.length ? `  written as given: ${given.join(", ")}` : `  no subject or cell ID given: none is written (DANDI asks for both)`);
       console.log(`  original ${mb(bytes.byteLength)}, NWB ${mb(conv.nwbBytes)}`);
@@ -385,11 +395,12 @@ if (command === "export") {
       const same = after === before && others;
       if (!same) failed++;
       console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
-      row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} |`;
+      for (const a of r.remarks) console.log(`      to know: ${a}`);
+      row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} | ${FORMAT_NAMES[r.format] ?? r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` |`;
     } catch (e) {
       failed++;
       console.log(`FAIL  ${file}: ${(e as Error).message}`);
-      row = `| ${basename(file)} | | | | | | **failed**: ${(e as Error).message.replace(/\|/g, "/").slice(0, 200)} |`;
+      row = `| ${basename(file)} | **failed**: ${(e as Error).message.replace(/\|/g, "/").slice(0, 200)} | | | | | |`;
     }
     rows.push(row);
     rmSync(to, { force: true });
@@ -402,17 +413,18 @@ if (command === "export") {
     writeFileSync(report, [
       "# Round-trip demonstration",
       "",
-      `${TOOL} ${VERSION}, Node ${process.version}, ${new Date().toISOString().slice(0, 10)}. **${summary}** (${mb(totalBytes)} in all).`,
+      `${TOOL} ${VERSION}, Node ${process.version}, ${new Date().toLocaleDateString("sv-SE")}. **${summary}** (${mb(totalBytes)} in all).`,
       "",
       "For each file: it was converted to NWB and the NWB file closed; the original was then rebuilt from the NWB file alone",
       "and written to disk; the SHA-256 of the rebuilt file was compared with the SHA-256 of the original. \"Identical\" means",
       "the two are equal, so the files are the same byte for byte. \"In series\" is the share of the original's bytes that are",
-      "samples of an NWB series any NWB reader sees; the rest (headers and the like) is carried verbatim.",
+      "samples of an NWB series; the rest (headers and the like) is carried verbatim.",
       "",
-      `To repeat it on the same files or your own: \`${TOOL} verify FILE... --report REPORT.md\`. To check a converted file without`,
-      "this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py alone.",
+      `To repeat it on the same files or your own: \`node src/cli.ts verify FILE... --report REPORT.md\`. To check a converted file`,
+      "without this program: `python tools/restore_check.py FILE.nwb ORIGINAL` rebuilds the original with h5py and numpy, then",
+      "opens the NWB file with pynwb.",
       "",
-      "| File | Format | Bytes | Series | In series | SHA-256 of the original | Rebuilt from the NWB file |",
+      "| File | Rebuilt from the NWB file | Format | Bytes | NWB series | In series | SHA-256 of the original |",
       "|---|---|---|---|---|---|---|",
       ...rows, "",
     ].join("\n"));

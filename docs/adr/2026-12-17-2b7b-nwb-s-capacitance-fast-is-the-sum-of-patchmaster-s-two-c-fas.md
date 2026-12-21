@@ -77,3 +77,7 @@ Nothing is written for current clamp: `CurrentClampSeries` has no `capacitance_f
 - Checked by a test on a made-up state (3 pF + 2 pF gives 5 pF) and by reading the field back with pynwb from one
   real recording's file. Not checked against a C-Fast Total read off an amplifier window for the same recording.
 - Files written by 0.1.0 lack the field; converting again with 0.1.1 adds it. The tool's version is in every file.
+
+## Amendments
+
+- 2026-12-19. This record counts 167 bundles; the other documents count 166 not-public recordings. Why they differ was not recorded.

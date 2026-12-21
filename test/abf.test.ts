@@ -129,6 +129,37 @@ describe("ABF layout", () => {
     expect(plan.series[2].description).toMatch(/does not say when this sweep began/);
   });
 
+  it("a file cut short inside a sweep keeps its whole sweeps, and says what happened to the rest", async () => {
+    // 3 sweeps of 5 samples of 2 channels; 12 * 512 is the first sample. 24 samples are left: 2 whole sweeps and 4 over
+    const cut = abf1().slice(0, 12 * 512 + 2 * 24);
+    const f = readAbf(cut);
+    expect(f.sweeps.map((s) => [s.samples, s.start])).toEqual([[5, 0], [5, null]]);
+    const said = acceptedAsIs(planAbf(cut).plan).join(" ");
+    expect(said).toMatch(/counts 30 samples and the file holds 24 .*cut short/);
+    expect(said).toMatch(/last 4 samples are part of a sweep the file does not hold whole/);
+    expect(said).toMatch(/synch array is cut off/);
+    expect(said).not.toMatch(/has no synch array/);
+    const r = await toNwb(cut, join(dir, "cut.nwb"), { name: "cut.abf", utcOffset: "+00:00" });
+    expect(r.rebuiltSha256).toBe(sha256(cut));
+    expect(r.remarks.join(" ")).toMatch(/cut short/);
+    // less than one sweep left: a part of a sweep is not called a whole recording, and no command is made for it
+    const less = planAbf(abf1().slice(0, 12 * 512 + 2 * 6)).plan;
+    expect(less.series.map((s) => s.segment.count)).toEqual([3, 3]);
+    expect(less.series[0].description).toMatch(/^Part of the first sweep/);
+    expect(less.stimulus).toEqual([]);
+  });
+
+  it("an ABF 2 file that loses a section after its samples is said to be cut short", () => {
+    const b = abf2();
+    new DataView(b.buffer).setUint32(252, 7, true); new DataView(b.buffer).setUint32(256, 64, true); new DataView(b.buffer).setBigInt64(260, 4n, true);
+    expect(readAbf(b).flags.join(" ")).not.toMatch(/cut short/);
+    expect(readAbf(b.slice(0, 7 * 512 + 100)).flags.join(" ")).toMatch(/lists parts up to byte 3840 and the file has 3684: the file is cut short after its samples/);
+  });
+
+  it("an empty file is refused in plain words", async () => {
+    await expect(toNwb(new Uint8Array(0), join(dir, "empty.nwb"), { name: "empty.dat" })).rejects.toThrow("the file is empty");
+  });
+
   it("a file cut short, and a current no patch-clamp recording holds, are said to the person converting and change nothing", () => {
     const whole = abf1();
     expect(acceptedAsIs(planAbf(whole).plan).join(" ")).not.toMatch(/cut short|more than a patch-clamp/);
@@ -138,6 +169,14 @@ describe("ABF layout", () => {
     expect(acceptedAsIs(plan).join(" ")).toMatch(/Channel "IN 1" is in "A" .*more than a patch-clamp recording holds/);
     expect(plan.summary).toMatch(/more than a patch-clamp recording holds/);
     expect(plan.series[0].conversion).toBeCloseTo(10 / 32768 / 0.0025, 6);
+  });
+
+  it("an ABF 1 protocol that alternates its outputs is seen, at the byte Axon's header gives", () => {
+    const b = abf1(), v = new DataView(b.buffer);
+    v.setInt16(5876, 0, true);
+    expect(readAbf(b).alternating).toBe(false);
+    v.setInt16(5876, 1, true);
+    expect(readAbf(b).alternating).toBe(true);
   });
 
   it("a date that is not a date gives no start", () => {

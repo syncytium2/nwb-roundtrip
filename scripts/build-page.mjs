@@ -30,6 +30,7 @@ export async function convertJs() {
   const r = await build({
     entryPoints: [join(ROOT, "src", "page.ts")], bundle: true, write: false, format: "esm", platform: "browser",
     target: "es2022", absWorkingDir: ROOT, plugins: [browser], logLevel: "silent", legalComments: "inline", charset: "utf8",
+    preserveSymlinks: true, // a linked node_modules must not put another folder's name in the build
     banner: { js: "// nwb-roundtrip's converter, built for the page by scripts/build-page.mjs from https://github.com/syncytium2/nwb-roundtrip (src/page.ts). Runs on your computer; nothing is uploaded." },
   });
   return r.outputFiles[0].text;

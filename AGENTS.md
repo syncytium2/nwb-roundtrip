@@ -37,13 +37,13 @@ commit. An accepted record is not edited afterward, only amended. Cite one by a 
 `spec/ndx-roundtrip.*.yaml` (JSON, which is YAML) is the one definition: the converter stores it in every file, and
 `test/extension.test.ts` fails if the converter writes a field it does not define. Change a field there first, and
 raise the namespace's version. A file written under an earlier version must still rebuild:
-`fixtures/simulated-lp.ext-0.1.0.nwb` (the simulated fixture converted by 0.2.1) is the test's file for that; add one
+`fixtures/simulated-lp.ext-0.1.0.nwb` (the simulated fixture converted by 0.2.1) and `fixtures/simulated-lp.ext-0.2.0.nwb` are the test's files for that; add one
 when the layout of `/general/original_file` changes again. `schema/core-cache.json` is NWB's own schema as pynwb caches it
 (`~/.venvs/nwb/bin/python -I tools/dump_core_specs.py schema/core-cache.json` remakes it; the NWB version written is the one in it).
 
 ## PatchMaster Next
 
-PatchMaster Next 1.0 to 1.5 writes PatchMaster's layout and is read (`docs/demonstration-public-patchmaster.md`). Next 1.6
+PatchMaster Next 1.0.0 and 1.5.0 write PatchMaster's layout, were run and are read; 1.1 to 1.4 were not run (`docs/demonstration-public-patchmaster.md`). Next 1.6
 and later writes another, which HEKA has not described and of which no public file was found (2026-12-18): `newerLayout`
 in `src/heka.ts` refuses it by name. Do not read such a file from another reader's description alone: get a real file,
 then make it round-trip.
@@ -58,7 +58,9 @@ phone's width.
 
 The page runs the converter itself (`docs/adr/2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md`):
 a recording, its NWB file and the file converted back, side by side, first the simulated fixture
-(`site/demo/simulated-lp.dat`), then a file the visitor chooses. `src/page.ts` is the worker, built into
+(`site/demo/simulated-gnrh.dat`, a copy of `fixtures/simulated-gnrh.dat`: a current-clamp step family of a GnRH neuron, simulated by
+gaba_excites's `scripts/recording.ts` and written as PatchMaster by `scripts/simulated-gnrh.ts`; the commit is in its `.truth.json`),
+then a file the visitor chooses. The page draws the sweeps of the first channel over each other. `src/page.ts` is the worker, built into
 `site/convert.js` by `npm run build:page`; commit the build with the change, or `test/page.test.ts` fails. Only
 `src/platform.ts` and `src/platform.browser.ts` differ between Node and the page: keep everything else free of Node.
 
@@ -69,12 +71,12 @@ dark, light, a phone's width, no console error, no request to another address), 
 file byte for byte, `DEPLOYED.md` written and pushed. **Only on Tony's go-ahead, each deploy its own.** Never a bare
 `wrangler deploy`. The page's Content Security Policy names its two scripts by SHA-256 (`src/pagePolicy.ts`): after
 changing a script in the page, the test says what the policy must become. `site/` holds the page, its icon,
-`_headers`, `convert.js` and `demo/simulated-lp.dat`, and nothing else; no real recording goes there.
+`_headers`, `convert.js` and `demo/simulated-gnrh.dat`, and nothing else; no real recording goes there.
 
 ## The demonstration
 
 Tony, 2026-12-17: the first version must demonstrate that it is lossless. `docs/demonstration.md` is that record, made by
-`node src/cli.ts verify fixtures/simulated-lp.dat PYABF/data/abfs/*.abf --report docs/demonstration.md`. Remake it when the
+`node src/cli.ts verify fixtures/simulated-*.dat PYABF/data/abfs/*.abf --report docs/demonstration.md`. Remake it when the
 version changes. Only public and simulated files go in it; never a recording of the lab's.
 
 ## To do, in order
@@ -84,8 +86,7 @@ version changes. Only public and simulated files go in it; never a recording of 
   recording (one has been run), one with several traces or interleaved samples, and saying in the NWB file what the
   `.pgf` says of the series that was lost. Never bring in a repair: it adds a start time and settings no file holds.
 - ABF: ramps and trains as command waveforms, once a file's command is known from Clampex itself (the decision and
-  its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); a real file from
-  a lab; a paired file compared with one NeuroConv made from the same recording.
+  its reasons: `docs/adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md`); a paired file compared with one NeuroConv made from the same recording.
 - PatchMaster: the stimulus tree as NWB stimulus series.
 
 ## Commands
@@ -106,6 +107,12 @@ version changes. Only public and simulated files go in it; never a recording of 
 - `~/.venvs/nwb/bin/python tools/recipe_check.py FILE.nwb ORIGINAL ...`: each file rebuilt by the script it carries
   (`/general/original_file/how_to_rebuild`, which is `spec/rebuild.py` and the steps in words), run alone in an empty
   folder. Change `spec/rebuild.py` and the words in `howToRebuild` (`src/nwb.ts`) whenever the layout changes.
+- `~/.venvs/nwb/bin/python tools/scale_check.py FILE.nwb ORIGINAL.dat ...`: PatchMaster samples against the smallest and largest
+  value PatchMaster stored for each trace. Run it on the public recordings (`docs/demonstration-zenodo-patchmaster.md`,
+  `docs/demonstration-public-patchmaster.md`) after any change to how samples or their scale are written; the counts are in
+  `docs/status.md`.
+- `~/.venvs/nwb/bin/python tools/clock_check.py FILE.nwb...`: PatchMaster sweep starts worked out again from the stored stamps. Run it
+  with `scale_check.py`, on the public recordings, `FMN_DemoData.dat` above all (its stamps lie on both sides of HEKA's 2^32 step).
 - `~/.venvs/nwb/bin/python tools/restore_check.py FILE.nwb [ORIGINAL]`: the independent check. For a recording of
   several files ORIGINAL is the `.dat`; the parts are compared with the files beside it.
 - A PatchMaster recording left as separate files: `convert`, `describe` and `verify` take its `.dat` and find the parts
@@ -114,4 +121,6 @@ version changes. Only public and simulated files go in it; never a recording of 
   `docs/adr/2026-12-19-6ba4-an-nwb-file-is-exported-to-abf-for-programs-that-read-abf-as.md`). Never call it lossless or a restore. After
   changing it: `PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/export_check.py FILE.nwb ABF...` (wants `neo` in that
   environment), on files from several labs; the README names the dandisets.
+- `node scripts/site-check.mjs OUTDIR RECORDING...`: public recordings converted in the page, in headless Chromium.
+- `docs/status.md` is the full table of what is and is not done; the README has its short form. Change both.
 - `~/.venvs/nwb/bin/pynwb-validate FILE.nwb`, `~/.venvs/nwb/bin/nwbinspector FILE.nwb`.

@@ -1,3 +1,6 @@
 {
-  "dir": "docs/adr"
+  "dir": "docs/adr",
+  "exclude": [
+    "docs/reviews"
+  ]
 }

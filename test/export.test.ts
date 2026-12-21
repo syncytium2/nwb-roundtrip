@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import h5wasm from "h5wasm/node";
 import { readAbf, type AbfLayout } from "../src/abf.ts";
 import { commandOf } from "../src/abfStimulus.ts";
 import { exportAbf, type ExportChoices, type ExportedAbf } from "../src/exportAbf.ts";
@@ -39,6 +40,14 @@ describe("the 16-bit grid", () => {
     expect(gridOf([rough(0)]).exact).toBe(false);
     expect(gridOf([new Int16Array([-5, 4, 32767])])).toEqual({ base: 0, step: 1, exact: true });
   });
+
+  it("is not claimed for a command of a few levels that it would move", () => {
+    // -81.625, 0 and 240 pA (DANDI 000934): the old test took 81.625 for the step and put 240 at 241.43
+    const near = (levels: number[]) => { const g = gridOf([Float64Array.from(levels)]); return { exact: g.exact, off: Math.max(...levels.map((x) => Math.abs(g.base + Math.round((x - g.base) / g.step) * g.step - x))) }; };
+    expect(near([-81.625, 0, 240])).toEqual({ exact: true, off: 0 });
+    for (const levels of [[0, 10, 10.05], [-70, -60.1, 33.33, 5], [0, 1, Math.PI * 10]]) { const g = near(levels); if (g.exact) expect(g.off).toBeLessThan(1e-4); }
+    expect(near([0, Math.SQRT2, Math.PI, 100 * Math.E]).exact).toBe(false);
+  });
 });
 
 describe("NWB to ABF", () => {
@@ -65,6 +74,27 @@ describe("NWB to ABF", () => {
       expect(a.start).toBe("2024-03-05T23:59:58.500");
       expect(a.flags).toEqual([]);
     }
+  });
+
+  it("writes floats when told to, though integers would do", () => {
+    const a = readAbf(made([one({ name: "r", data: new Int16Array(N).map((_, i) => i % 50), conversion: 3e-5 })], { samples: "floats" }).files[0].bytes);
+    expect([a.version, a.float]).toEqual([2, true]);
+  });
+
+  it("says why the sweeps' starts are not the NWB file's, and gives them, when they overlap", () => {
+    const at = (name: string, start: number) => one({ name, start, data: new Int16Array(N).map((_, i) => i % 9), conversion: 1e-4 });
+    const about = made([at("a", 2), at("b", 2.05)]).files[0].about;
+    expect(about.sweepStarts).toMatch(/closer together than the sweeps are long/);
+    expect(about.startsInTheNwbFile).toEqual([2, 2.05]);
+    expect(made([at("a", 2), at("b", 5)]).files[0].about.startsInTheNwbFile).toBeUndefined();
+  });
+
+  it("puts every series in an ABF or among those its .json says are left out", () => {
+    const series = [...family, one({ name: "lone", role: "stimulus", data: step(1), sweep: 77 })];
+    const { files } = made(series, { samples: "integers" });
+    const placed = files.flatMap((f) => [...(f.about.channels as { series: string[] }[]), ...(f.about.commandsInEpochTable as { series: string[] }[])].flatMap((c) => c.series));
+    expect(placed.sort()).toEqual(family.map((s) => s.path).sort());
+    expect((files[0].about.seriesLeftOut as string[]).join()).toContain("/stimulus/presentation/lone");
   });
 
   it("says in the file itself that it is not an original", () => {
@@ -125,5 +155,38 @@ describe("NWB to ABF", () => {
       expect(readAbf(r.files[0].bytes).channels[0].unit).toBe("pA");
     } finally { rmSync(dir, { recursive: true, force: true }); }
     expect(() => exportAbf(file([]), from, {}, tool)).toThrow(/no patch-clamp/);
+  });
+});
+
+describe("which series are patch-clamp recordings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-types-"));
+  it("a type made from NWB's, by the schema in the file, is one; the tool's own and any lab's", async () => {
+    const path = join(dir, "own.nwb");
+    const file = new Uint8Array(readFileSync(join(import.meta.dirname, "..", "fixtures", "simulated-lp.dat")));
+    await toNwb(file, path, { name: "simulated-lp.dat", utcOffset: "+00:00" });
+    const retype = (type: string, schema?: object) => {
+      const f = new h5wasm.File(path, "a");
+      const g = f.get("acquisition/g1_s1_sw1_t1") as InstanceType<typeof h5wasm.Group>;
+      g.delete_attribute("neurodata_type"); g.create_attribute("neurodata_type", type);
+      if (schema) (f.get("specifications") as InstanceType<typeof h5wasm.Group>).create_group("ndx-lab").create_group("1.0").create_dataset({ name: "lab", data: JSON.stringify(schema) });
+      f.close();
+    };
+    retype("RoundtripVoltageClampSeries");
+    expect((await readIcephys(path)).series.map((s) => s.type)).toEqual(["VoltageClampSeries", "VoltageClampSeries"]);
+    // a type nobody defined is left out, and named
+    retype("LabSeries");
+    expect((await readIcephys(path)).leftOut).toEqual(["/acquisition: LabSeries, 1 of them: not a patch-clamp recording or stimulus"]);
+    retype("LabSeries", { groups: [{ neurodata_type_def: "LabSeries", neurodata_type_inc: "LabBase" }, { neurodata_type_def: "LabBase", neurodata_type_inc: "CurrentClampSeries" }] });
+    expect((await readIcephys(path)).series.map((s) => s.type)).toEqual(["CurrentClampSeries", "VoltageClampSeries"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("the voltage and the current of one electrode, recorded at once, are two channels of one ABF", () => {
+    const v = [0, 1].map((k) => one({ name: `v${k}`, data: rough(k), sweep: k }));
+    const i = [0, 1].map((k) => one({ name: `i${k}`, data: step(50), sweep: k, type: "PatchClampSeries", unit: "amperes", conversion: 1e-12 }));
+    const r = made([...v, ...i], { samples: "floats" });
+    expect(r.files.length).toBe(1);
+    const a = readAbf(r.files[0].bytes);
+    expect([a.sweeps.length, a.channels.map((c) => c.unit)]).toEqual([2, ["mV", "pA"]]);
   });
 });

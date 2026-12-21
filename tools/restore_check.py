@@ -14,7 +14,7 @@ import hashlib, json, os, sys
 import h5py
 import numpy as np
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def put(out, s, raw):
@@ -32,7 +32,7 @@ def put(out, s, raw):
     blocks = -(-total // block)
     assert s["offset"] + (blocks - 1) * skip + (total - (blocks - 1) * block) <= len(out), f"{s['path']}: past the end"
     whole = total // block
-    for b in range(block):  # byte b of every whole block, in one strided assignment
+    for b in range(block if whole else 0):  # byte b of every whole block, in one strided assignment
         out[s["offset"] + b:s["offset"] + b + (whole - 1) * skip + 1:skip] = raw[b:whole * block:block]
     if total % block:
         at = s["offset"] + whole * skip
@@ -77,16 +77,24 @@ def rebuild(path):
         m, residual = read_map(f)
         m["companions"] = companions(f)
         out = np.zeros(m["original"]["size"], dtype=np.uint8)
+        written = np.zeros(len(out), dtype=bool)  # which bytes the map has written
         residual = np.frombuffer(residual.tobytes(), dtype=np.uint8)
         at = 0
         for start, length in m["residual"]:
             out[start:start + length] = residual[at:at + length]
+            assert not written[start:start + length].any(), "the map writes a byte twice"
+            written[start:start + length] = True
             at += length
         assert at == len(residual), "residual length does not match its ranges"
         for s in m["segments"]:
             d = f[s["path"]]
             order = "<" if s["littleEndian"] else ">"
-            put(out, s, d[()].astype(d.dtype.newbyteorder(order), copy=False).tobytes())
+            raw = d[()].astype(d.dtype.newbyteorder(order), copy=False).tobytes()
+            put(out, s, raw)
+            before = np.count_nonzero(written)
+            put(written, s, b"\1" * len(raw))
+            assert np.count_nonzero(written) == before + len(raw), "the map writes a byte twice"
+        assert written.all(), "the map leaves a byte of the original unwritten"
     return m, out.tobytes()
 
 

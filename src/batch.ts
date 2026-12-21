@@ -304,7 +304,7 @@ export function report(scanned: Scanned[]): string {
       }
     } else if (r.skip) lines.push(`  left out: ${r.why}`);
     else lines.push(`  ready: -> ${r.out}, times as UTC${r.utcOffset}${r.timeZone ? ` (${r.timeZone} on that date)` : ""}${r.start ? `, start ${r.start} as given` : ""}${r.pairs ? `, paired: ${describePairs(r.pairs)}` : s.flags.some((g) => g.flag === "unpaired") ? ", left unpaired" : ""}`);
-    for (const a of s.acceptedAsIs) lines.push(`  as it is: ${a}`);
+    for (const a of s.acceptedAsIs) lines.push(`  to know: ${a}`);
   }
   const shared = layouts(scanned.filter((s) => "unsettled" in resolve(s))).filter((l) => l.files.length > 1);
   for (const l of shared) lines.push(`${l.files.length} files have the same channels and commands (${l.layout}): one choice under "layouts" in the fixes file covers them all.`);

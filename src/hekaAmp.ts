@@ -124,8 +124,8 @@ export function parseAmplifierState(bytes: Uint8Array, littleEndian: boolean): A
   };
 }
 
-/** A state that says which clamp it describes: the notes mark "NoMode" as invalid, and a byte they do not list is not read as a mode. */
-export const stateIsValid = (s: AmplifierState | null): s is AmplifierState => s !== null && s.mode !== null && s.mode !== "NoMode";
+/** A state that says which clamp it describes: the notes mark "NoMode" as invalid, and a byte they do not list is not read as a mode. Nor is one whose version text is not text: leftover memory. */
+export const stateIsValid = (s: AmplifierState | null): s is AmplifierState => s !== null && s.mode !== null && s.mode !== "NoMode" && /^[ -~]*$/.test(s.stateVersion);
 
 export interface AmpTreeState {
   /** AmStateCount: the amplifier's number. */
@@ -212,12 +212,16 @@ export interface FoundState {
 export function stateFor(seriesRecord: Uint8Array, littleEndian: boolean, amplIndex: number, ampTree: AmpTree | null): FoundState | null {
   if (amplIndex <= 0) return null;
   if (ampTree) {
+    // HEKA's later notes (PulsedFile_v1000.txt) call this field SeAmplStateRef: 0 means the state in the series record,
+    // and any other number the .amp tree's, the record's own copy being out of date or leftover memory. Their flag at byte
+    // 124 is not followed: in real files it holds what the earlier notes say, the copy's offset, whichever is in use.
     const want = new Rec(seriesRecord, littleEndian).i32(Se.AmplStateSeries);
     const series = ampTree.series.filter((s) => s.seriesCount === want);
     const states = series.length === 1 ? series[0].states.filter((s) => s.stateCount === amplIndex) : [];
     if (states.length === 1 && stateIsValid(states[0].state)) {
       return { state: states[0].state, source: `.amp tree, series ${want}, state ${amplIndex}` };
     }
+    if (want !== 0) return null;
   }
   const embedded = parseAmplifierState(seriesRecord.subarray(Se.AmplifierState), littleEndian);
   return stateIsValid(embedded) ? { state: embedded, source: "pulsed tree, series record (SeAmplifierState)" } : null;

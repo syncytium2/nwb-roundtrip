@@ -42,6 +42,7 @@ export function planAbf(bytes: Uint8Array): { plan: Plan; abf: AbfLayout } {
   let cursor = 0;
   for (const sweep of abf.sweeps) {
     const known = sweep.start !== null;
+    const part = abf.sweeps.length === 1 && abf.statedSweep !== null && sweep.samples < abf.statedSweep;
     const startingTime = sweep.start ?? cursor;
     cursor = startingTime + sweep.samples * abf.dt;
     for (const c of abf.channels) {
@@ -49,7 +50,7 @@ export function planAbf(bytes: Uint8Array): { plan: Plan; abf: AbfLayout } {
       const name = `sweep_${String(sweep.index).padStart(digits, "0")}_ch${c.index}${safe(c.name) ? "_" + safe(c.name) : ""}`;
       series.push({
         name, type, unit: si.unit,
-        description: `${abf.sweeps.length > 1 ? `Sweep ${sweep.index} of ${abf.sweeps.length}` : "The whole recording"}, channel ${c.index} "${c.name}" (ADC ${c.adc}), ${modeName(abf.mode)}.${known ? "" : " The file does not say when this sweep began: its start time places it straight after the sweep before."}`,
+        description: `${abf.sweeps.length > 1 ? `Sweep ${sweep.index} of ${abf.sweeps.length}` : part ? "Part of the first sweep, which is all the file holds" : "The whole recording"}, channel ${c.index} "${c.name}" (ADC ${c.adc}), ${modeName(abf.mode)}.${known ? "" : " The file does not say when this sweep began: its start time places it straight after the sweep before."}`,
         comments: {
           unitAsStored: c.unit, startTimeFromFile: known, sweepsFrom: abf.sweepSource,
           instrumentScaleFactor: c.instrumentScaleFactor, signalGain: c.signalGain, programmableGain: c.programmableGain,

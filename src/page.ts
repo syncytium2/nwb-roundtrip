@@ -31,8 +31,11 @@ export interface Question {
   layout?: string;
 }
 
-/** A trace drawn as the envelope of its samples: for each column the least and the greatest value, in `unit`. */
-export interface Trace { label: string; unit: string; seconds: number; lo: number[]; hi: number[] }
+/**
+ * The sweeps of one channel, drawn over each other: each as the envelope of its samples (for each column the least and the
+ * greatest value, in `unit`).
+ */
+export interface Trace { label: string; unit: string; seconds: number; sweeps: { lo: number[]; hi: number[] }[] }
 
 export interface Panels {
   version: string;
@@ -70,7 +73,21 @@ function display(unit: string): { unit: string; factor: number } {
   return { unit, factor: 1 };
 }
 
-function envelope(label: string, values: ArrayLike<number>, conversion: number, offset: number, unit: string, rate: number): Trace {
+/** At most this many sweeps are drawn. */
+const SWEEPS = 40;
+
+/**
+ * The first series and the others of its channel: the same type, unit, rate, length and electrode, in the file's order.
+ * For a step family, the family.
+ */
+function familyOf(series: Plan["series"]): Plan["series"] {
+  const key = (s: Plan["series"][number]) => [s.type, s.unit, s.rate, s.segment.count, s.electrode ?? ""].join("|");
+  return series.length ? series.filter((s) => key(s) === key(series[0])).slice(0, SWEEPS) : [];
+}
+
+const labelOf = (names: string[]) => names.length > 1 ? `${names[0]} to ${names[names.length - 1]} (${names.length} sweeps)` : names[0] ?? "";
+
+function envelope(values: ArrayLike<number>, conversion: number, offset: number, unit: string): { lo: number[]; hi: number[] } {
   const d = display(unit);
   const lo: number[] = [], hi: number[] = [];
   const n = values.length;
@@ -84,14 +101,18 @@ function envelope(label: string, values: ArrayLike<number>, conversion: number, 
     lo.push(a === Infinity ? NaN : a);
     hi.push(b === -Infinity ? NaN : b);
   }
-  return { label, unit: d.unit, seconds: n / rate, lo, hi };
+  return { lo, hi };
 }
 
 /** The trace of a series, read from a file's bytes by the byte map (the original, or the file rebuilt). */
-function traceFromBytes(file: Uint8Array, s: Plan["series"][number]): Trace {
-  const seg: Segment = s.segment;
-  const native = swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian);
-  return envelope(s.name, asTyped(native, s.dtype), s.conversion, s.offset, s.unit, s.rate);
+function traceFromBytes(file: Uint8Array, family: Plan["series"]): Trace | null {
+  if (!family.length) return null;
+  const sweeps = family.map((s) => {
+    const seg: Segment = s.segment;
+    return envelope(asTyped(swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian), s.dtype), s.conversion, s.offset, s.unit);
+  });
+  const first = family[0];
+  return { label: labelOf(family.map((s) => s.name)), unit: display(first.unit).unit, seconds: first.segment.count / first.rate, sweeps };
 }
 
 function stripOf(size: number, segments: readonly Segment[]): number[] {
@@ -117,7 +138,7 @@ type H5Group = InstanceType<typeof h5wasm.Group>;
 type H5Dataset = InstanceType<typeof h5wasm.Dataset>;
 
 /** What the NWB file holds, read back from it: its main groups, and the first series' trace. */
-function readNwb(path: string, first: string | undefined): { tree: Panels["nwb"]["tree"]; trace: Trace | null; start: string } {
+function readNwb(path: string, family: string[]): { tree: Panels["nwb"]["tree"]; trace: Trace | null; start: string } {
   const f = new h5wasm.File(path, "r");
   try {
     const tree: Panels["nwb"]["tree"] = [];
@@ -155,14 +176,18 @@ function readNwb(path: string, first: string | undefined): { tree: Panels["nwb"]
     const spec = group("specifications");
     if (spec) tree.push({ path: "/specifications", what: `the definitions of ${keys(spec).join(" and ")}, so the file explains itself` });
     let trace: Trace | null = null;
-    if (first) {
-      const d = f.get(`acquisition/${first}/data`) as H5Dataset | null;
-      const t = f.get(`acquisition/${first}/starting_time`) as H5Dataset | null;
-      if (d && t) {
-        const a = d.attrs;
-        trace = envelope(first, d.value as ArrayLike<number>, Number(a.conversion?.value ?? 1), Number(a.offset?.value ?? 0), String(a.unit?.value), Number(t.attrs.rate.value));
-      }
+    const sweeps: Trace["sweeps"] = [];
+    let unit = "", seconds = 0;
+    for (const name of family) {
+      const d = f.get(`acquisition/${name}/data`) as H5Dataset | null;
+      const t = f.get(`acquisition/${name}/starting_time`) as H5Dataset | null;
+      if (!d || !t) continue;
+      const a = d.attrs, values = d.value as ArrayLike<number>;
+      unit = display(String(a.unit?.value)).unit;
+      seconds = values.length / Number(t.attrs.rate.value);
+      sweeps.push(envelope(values, Number(a.conversion?.value ?? 1), Number(a.offset?.value ?? 0), String(a.unit?.value)));
     }
+    if (sweeps.length) trace = { label: labelOf(family), unit, seconds, sweeps };
     const start = String((f.get("session_start_time") as H5Dataset).value);
     return { tree, trace, start };
   } finally {
@@ -223,8 +248,8 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
       pairs: settled.pairs, companions: beside.companions,
     });
     say("Reading the NWB file back");
-    const first = plan.series[0];
-    const read = readNwb(out, first?.name);
+    const family = familyOf(plan.series);
+    const read = readNwb(out, family.map((s) => s.name));
     const nwbBytes = readFile(out);
     say("Rebuilding the original from the NWB file alone");
     const back = await nwbToOriginal(out);
@@ -242,7 +267,7 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
         annotations: (plan.annotations ?? []).reduce((n, x) => n + x.times.length, 0),
         amplifierSettings: plan.series.filter((s) => (s.settings?.length ?? 0) > 0 || s.extra).length,
         acceptedAsIs: fact.acceptedAsIs, companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
-        notTaken: beside.notTaken, strip: stripOf(bytes.byteLength, segments), trace: first ? traceFromBytes(bytes, first) : null,
+        notTaken: beside.notTaken, strip: stripOf(bytes.byteLength, segments), trace: traceFromBytes(bytes, family),
       },
       nwb: {
         size: nwbBytes.byteLength, tree: read.tree, trace: read.trace, start: read.start,
@@ -252,7 +277,7 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
       },
       rebuilt: {
         name: back.name, size: back.bytes.byteLength, sha256: sha256(back.bytes), same: differing === 0, differing,
-        strip: stripOf(back.bytes.byteLength, back.map.segments), trace: first ? traceFromBytes(back.bytes, first) : null,
+        strip: stripOf(back.bytes.byteLength, back.map.segments), trace: traceFromBytes(back.bytes, family),
         companions: back.companions.map((c) => {
           const given = beside.companions.find((g) => g.name === c.name);
           return { name: c.name, size: c.bytes.byteLength, same: !!given && sha256(given.bytes) === sha256(c.bytes) };

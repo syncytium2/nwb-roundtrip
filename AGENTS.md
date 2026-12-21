@@ -58,7 +58,9 @@ phone's width.
 
 The page runs the converter itself (`docs/adr/2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md`):
 a recording, its NWB file and the file converted back, side by side, first the simulated fixture
-(`site/demo/simulated-lp.dat`), then a file the visitor chooses. `src/page.ts` is the worker, built into
+(`site/demo/simulated-gnrh.dat`, a copy of `fixtures/simulated-gnrh.dat`: a current-clamp step family of a GnRH neuron, simulated by
+gaba_excites's `scripts/recording.ts` and written as PatchMaster by `scripts/simulated-gnrh.ts`; the commit is in its `.truth.json`),
+then a file the visitor chooses. The page draws the sweeps of the first channel over each other. `src/page.ts` is the worker, built into
 `site/convert.js` by `npm run build:page`; commit the build with the change, or `test/page.test.ts` fails. Only
 `src/platform.ts` and `src/platform.browser.ts` differ between Node and the page: keep everything else free of Node.
 
@@ -69,12 +71,12 @@ dark, light, a phone's width, no console error, no request to another address), 
 file byte for byte, `DEPLOYED.md` written and pushed. **Only on Tony's go-ahead, each deploy its own.** Never a bare
 `wrangler deploy`. The page's Content Security Policy names its two scripts by SHA-256 (`src/pagePolicy.ts`): after
 changing a script in the page, the test says what the policy must become. `site/` holds the page, its icon,
-`_headers`, `convert.js` and `demo/simulated-lp.dat`, and nothing else; no real recording goes there.
+`_headers`, `convert.js` and `demo/simulated-gnrh.dat`, and nothing else; no real recording goes there.
 
 ## The demonstration
 
 Tony, 2026-12-17: the first version must demonstrate that it is lossless. `docs/demonstration.md` is that record, made by
-`node src/cli.ts verify fixtures/simulated-lp.dat PYABF/data/abfs/*.abf --report docs/demonstration.md`. Remake it when the
+`node src/cli.ts verify fixtures/simulated-*.dat PYABF/data/abfs/*.abf --report docs/demonstration.md`. Remake it when the
 version changes. Only public and simulated files go in it; never a recording of the lab's.
 
 ## To do, in order

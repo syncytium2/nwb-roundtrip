@@ -1,0 +1,108 @@
+{
+ "what": "A simulated current-clamp recording of a GnRH neuron model. Nothing here was recorded.",
+ "made": "nwb-roundtrip 0.7.1, scripts/simulated-gnrh.ts, from gaba_excites 0.2.16, scripts/recording.ts at commit 2ca967d53ed490d9d0495c44b172a2a3fcf9bbfb",
+ "model": "Adams C, Stroberg W, DeFazio RA, Schnell S, Moenter SM (2018) J Neurosci 38:1249–1263",
+ "doi": "10.1523/JNEUROSCI.2988-17.2017",
+ "preset": "gnrh-fi: Excitability, as in Adams et al. 2018",
+ "seed": 20261221,
+ "rate_Hz": 20000,
+ "start": "2026-01-01T12:00:00",
+ "sweepInterval_s": 2,
+ "holding_pA": -6,
+ "step": {
+  "start_ms": 100,
+  "duration_ms": 500,
+  "sweep_ms": 800
+ },
+ "noise": {
+  "recSigma": 0.2,
+  "recFilter": 10,
+  "humAmp": 0,
+  "humHz": 60,
+  "memSigma": 2,
+  "memTau": 5
+ },
+ "electrode": {
+  "rs_MOhm": 15,
+  "bridge": 1
+ },
+ "volts_per_integer": 0.000030517578125,
+ "sweeps": [
+  {
+   "step_pA": -6,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": -4,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": -2,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 0,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 2,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 4,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 6,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 8,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 10,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 12,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 14,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 16,
+   "spikes_in_step": 0
+  },
+  {
+   "step_pA": 18,
+   "spikes_in_step": 1
+  },
+  {
+   "step_pA": 20,
+   "spikes_in_step": 2
+  },
+  {
+   "step_pA": 22,
+   "spikes_in_step": 3
+  },
+  {
+   "step_pA": 24,
+   "spikes_in_step": 4
+  },
+  {
+   "step_pA": 26,
+   "spikes_in_step": 5
+  },
+  {
+   "step_pA": 28,
+   "spikes_in_step": 6
+  },
+  {
+   "step_pA": 30,
+   "spikes_in_step": 6
+  }
+ ]
+}

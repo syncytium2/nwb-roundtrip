@@ -8,7 +8,7 @@ import { handle, type Request } from "../src/page.ts";
 import { convertJs, OUT } from "../scripts/build-page.mjs";
 
 const root = join(import.meta.dirname, "..");
-const demo = readFileSync(join(root, "site", "demo", "simulated-lp.dat"));
+const demo = readFileSync(join(root, "site", "demo", "simulated-gnrh.dat"));
 
 describe("the page's converter (src/page.ts, built into site/convert.js)", () => {
   it("its SHA-256 is Node's, on every length around a block's edges and on a large file", () => {
@@ -21,10 +21,10 @@ describe("the page's converter (src/page.ts, built into site/convert.js)", () =>
   });
 
   it("the demonstration's file is the repository's simulated fixture, byte for byte", () => {
-    expect(demo.equals(readFileSync(join(root, "fixtures", "simulated-lp.dat")))).toBe(true);
+    expect(demo.equals(readFileSync(join(root, "fixtures", "simulated-gnrh.dat")))).toBe(true);
   });
 
-  const ask = (answers: Request["answers"]) => handle({ id: 1, files: [{ name: "simulated-lp.dat", bytes: demo.buffer.slice(demo.byteOffset, demo.byteOffset + demo.byteLength) as ArrayBuffer }], answers }, () => {});
+  const ask = (answers: Request["answers"]) => handle({ id: 1, files: [{ name: "simulated-gnrh.dat", bytes: demo.buffer.slice(demo.byteOffset, demo.byteOffset + demo.byteLength) as ArrayBuffer }], answers }, () => {});
 
   it("converts nothing until the person answers what the file does not hold, as the command does", async () => {
     const r = await ask({});

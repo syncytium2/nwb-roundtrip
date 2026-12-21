@@ -33448,7 +33448,13 @@ function display(unit) {
   if (unit === "amperes") return { unit: "pA", factor: 1e12 };
   return { unit, factor: 1 };
 }
-function envelope(label, values, conversion, offset, unit, rate) {
+var SWEEPS = 40;
+function familyOf(series) {
+  const key = (s) => [s.type, s.unit, s.rate, s.segment.count, s.electrode ?? ""].join("|");
+  return series.length ? series.filter((s) => key(s) === key(series[0])).slice(0, SWEEPS) : [];
+}
+var labelOf = (names) => names.length > 1 ? `${names[0]} to ${names[names.length - 1]} (${names.length} sweeps)` : names[0] ?? "";
+function envelope(values, conversion, offset, unit) {
   const d = display(unit);
   const lo = [], hi = [];
   const n = values.length;
@@ -33465,12 +33471,16 @@ function envelope(label, values, conversion, offset, unit, rate) {
     lo.push(a === Infinity ? NaN : a);
     hi.push(b === -Infinity ? NaN : b);
   }
-  return { label, unit: d.unit, seconds: n / rate, lo, hi };
+  return { lo, hi };
 }
-function traceFromBytes(file, s) {
-  const seg = s.segment;
-  const native = swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian);
-  return envelope(s.name, asTyped(native, s.dtype), s.conversion, s.offset, s.unit, s.rate);
+function traceFromBytes(file, family) {
+  if (!family.length) return null;
+  const sweeps = family.map((s) => {
+    const seg = s.segment;
+    return envelope(asTyped(swapped(gatherSegment(file, seg), seg.bytesPerSample, seg.littleEndian), s.dtype), s.conversion, s.offset, s.unit);
+  });
+  const first = family[0];
+  return { label: labelOf(family.map((s) => s.name)), unit: display(first.unit).unit, seconds: first.segment.count / first.rate, sweeps };
 }
 function stripOf(size, segments) {
   const samples = new Float64Array(BINS);
@@ -33488,7 +33498,7 @@ function stripOf(size, segments) {
   return Array.from(samples, (x) => Math.min(1, x / per));
 }
 var kindOf2 = (s) => `${s.type} in ${s.unit}, ${s.dtype === "<h" ? "16-bit integers" : s.dtype === "<i" ? "32-bit integers" : s.dtype === "<f" ? "32-bit floats" : "64-bit floats"}, ${+s.rate.toPrecision(7)} Hz`;
-function readNwb(path, first) {
+function readNwb(path, family) {
   const f = new hdf5_hl_default.File(path, "r");
   try {
     const tree = [];
@@ -33526,14 +33536,18 @@ function readNwb(path, first) {
     const spec = group("specifications");
     if (spec) tree.push({ path: "/specifications", what: `the definitions of ${keys(spec).join(" and ")}, so the file explains itself` });
     let trace = null;
-    if (first) {
-      const d = f.get(`acquisition/${first}/data`);
-      const t = f.get(`acquisition/${first}/starting_time`);
-      if (d && t) {
-        const a = d.attrs;
-        trace = envelope(first, d.value, Number(a.conversion?.value ?? 1), Number(a.offset?.value ?? 0), String(a.unit?.value), Number(t.attrs.rate.value));
-      }
+    const sweeps = [];
+    let unit = "", seconds = 0;
+    for (const name of family) {
+      const d = f.get(`acquisition/${name}/data`);
+      const t = f.get(`acquisition/${name}/starting_time`);
+      if (!d || !t) continue;
+      const a = d.attrs, values = d.value;
+      unit = display(String(a.unit?.value)).unit;
+      seconds = values.length / Number(t.attrs.rate.value);
+      sweeps.push(envelope(values, Number(a.conversion?.value ?? 1), Number(a.offset?.value ?? 0), String(a.unit?.value)));
     }
+    if (sweeps.length) trace = { label: labelOf(family), unit, seconds, sweeps };
     const start = String(f.get("session_start_time").value);
     return { tree, trace, start };
   } finally {
@@ -33599,8 +33613,8 @@ async function handle(req, say) {
       companions: beside.companions
     });
     say("Reading the NWB file back");
-    const first = plan.series[0];
-    const read = readNwb(out, first?.name);
+    const family = familyOf(plan.series);
+    const read = readNwb(out, family.map((s) => s.name));
     const nwbBytes = readFile(out);
     say("Rebuilding the original from the NWB file alone");
     const back = await nwbToOriginal(out);
@@ -33631,7 +33645,7 @@ async function handle(req, say) {
         companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
         notTaken: beside.notTaken,
         strip: stripOf(bytes.byteLength, segments),
-        trace: first ? traceFromBytes(bytes, first) : null
+        trace: traceFromBytes(bytes, family)
       },
       nwb: {
         size: nwbBytes.byteLength,
@@ -33648,7 +33662,7 @@ async function handle(req, say) {
         same: differing === 0,
         differing,
         strip: stripOf(back.bytes.byteLength, back.map.segments),
-        trace: first ? traceFromBytes(back.bytes, first) : null,
+        trace: traceFromBytes(back.bytes, family),
         companions: back.companions.map((c) => {
           const given = beside.companions.find((g) => g.name === c.name);
           return { name: c.name, size: c.bytes.byteLength, same: !!given && sha256(given.bytes) === sha256(c.bytes) };

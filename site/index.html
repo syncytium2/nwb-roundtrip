@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-UIv2/JAIfOzIX7jAwiSsrvn/5LTm13QmmkzaruUM5S8='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-krKJZCxEuHEsqDBgpgdrGNYDQc2njAV+wFP9/x0Cxe4='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nwb-roundtrip: patch-clamp recordings to NWB and back, byte for byte</title>
@@ -76,7 +76,7 @@
   .panel svg { display: block; width: 100%; height: auto; }
   .panel svg.trace { max-width: 480px; }
   .panel svg text { fill: var(--muted); font: 10px system-ui, sans-serif; }
-  .panel .trace path { fill: var(--teal); stroke: var(--teal); stroke-width: 0.6; }
+  .panel .trace path { fill: var(--teal); stroke: var(--teal); stroke-width: 0.6; } .panel .trace path.sw { fill-opacity: 0.55; stroke-opacity: 0.55; stroke-width: 0.5; }
   .strip .s, .map .s { fill: var(--accent); } .strip .o, .map .o { fill: var(--other); }
   .key { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9em; color: var(--muted); margin: 3px 0 0; }
   .key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; background: var(--other); } .key i.s { background: var(--accent); }
@@ -167,30 +167,30 @@
 <p>Every byte of the original goes to exactly one of two places in the NWB file:</p>
 <figure class="map">
 <div class="wide"><svg viewBox="0 0 720 214" role="img" aria-labelledby="map-t">
-  <title id="map-t">The simulated recording: 240,000 bytes of samples go to /acquisition and 8,376 other bytes to /general/original_file/residual; segments and residual_runs say where each goes back, and the rebuilt file has the same SHA-256.</title>
+  <title id="map-t">The simulated recording of a GnRH neuron: 608,038 bytes of samples go to /acquisition and 21,456 other bytes to /general/original_file/residual; segments and residual_runs say where each goes back, and the rebuilt file has the same SHA-256.</title>
   <defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="tip"/></marker></defs>
-  <text x="0" y="14">The original, 248,376 bytes</text>
+  <text x="0" y="14">The original, 629,494 bytes</text>
   <rect x="0" y="22" width="14" height="22" class="o"/><rect x="14" y="22" width="640" height="22" class="s"/><rect x="654" y="22" width="66" height="22" class="o"/>
   <path d="M250 44V78" class="go"/><path d="M687 44V78" class="go"/><path d="M7 44V62H590V78" class="thin"/>
-  <rect x="60" y="80" width="380" height="50" rx="5" class="box s-edge"/><text x="72" y="101" class="path">/acquisition</text><text x="72" y="119">240,000 bytes of samples, as ordinary NWB series</text>
-  <rect x="460" y="80" width="260" height="50" rx="5" class="box o-edge"/><text x="472" y="101" class="path">/general/original_file/residual</text><text x="472" y="119">8,376 other bytes, verbatim</text>
+  <rect x="60" y="80" width="380" height="50" rx="5" class="box s-edge"/><text x="72" y="101" class="path">/acquisition</text><text x="72" y="119">608,038 bytes of samples, as ordinary NWB series</text>
+  <rect x="460" y="80" width="260" height="50" rx="5" class="box o-edge"/><text x="472" y="101" class="path">/general/original_file/residual</text><text x="472" y="119">21,456 other bytes, verbatim</text>
   <path d="M250 130V164" class="go"/><path d="M687 130V164" class="go"/><text x="258" y="151">put back where <tspan class="path">segments</tspan> says</text><text x="679" y="151" text-anchor="end">where <tspan class="path">residual_runs</tspan> says</text>
   <rect x="0" y="166" width="14" height="22" class="o"/><rect x="14" y="166" width="640" height="22" class="s"/><rect x="654" y="166" width="66" height="22" class="o"/>
-  <text x="0" y="206">The rebuilt file, 248,376 bytes: the same SHA-256</text>
+  <text x="0" y="206">The rebuilt file, 629,494 bytes: the same SHA-256</text>
 </svg></div>
 <div class="narrow"><svg viewBox="0 0 360 300" role="img" aria-labelledby="map-n">
   <title id="map-n">The same diagram, stacked for a narrow window.</title>
   <defs><marker id="tip-n" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="tip"/></marker></defs>
-  <text x="0" y="14">The original, 248,376 bytes</text>
+  <text x="0" y="14">The original, 629,494 bytes</text>
   <rect x="0" y="22" width="14" height="22" class="o"/><rect x="14" y="22" width="290" height="22" class="s"/><rect x="304" y="22" width="56" height="22" class="o"/>
   <path d="M130 44V74" class="go"/><path d="M7 44V56H24V142H40" class="thin"/><path d="M332 44V142H318" class="thin"/>
-  <rect x="40" y="76" width="278" height="46" rx="5" class="box s-edge"/><text x="50" y="95" class="path">/acquisition</text><text x="50" y="112">240,000 bytes of samples</text>
-  <rect x="40" y="132" width="278" height="46" rx="5" class="box o-edge"/><text x="50" y="151" class="path">/general/original_file/residual</text><text x="50" y="168">8,376 other bytes, verbatim</text>
+  <rect x="40" y="76" width="278" height="46" rx="5" class="box s-edge"/><text x="50" y="95" class="path">/acquisition</text><text x="50" y="112">608,038 bytes of samples</text>
+  <rect x="40" y="132" width="278" height="46" rx="5" class="box o-edge"/><text x="50" y="151" class="path">/general/original_file/residual</text><text x="50" y="168">21,456 other bytes, verbatim</text>
   <path d="M130 178V232" class="go"/><text x="142" y="200">put back where <tspan class="path">segments</tspan> and</text><text x="142" y="217"><tspan class="path">residual_runs</tspan> say</text>
   <rect x="0" y="234" width="14" height="22" class="o"/><rect x="14" y="234" width="290" height="22" class="s"/><rect x="304" y="234" width="56" height="22" class="o"/>
-  <text x="0" y="274">The rebuilt file, 248,376 bytes:</text><text x="0" y="291">the same SHA-256</text>
+  <text x="0" y="274">The rebuilt file, 629,494 bytes:</text><text x="0" y="291">the same SHA-256</text>
 </svg></div>
-<figcaption class="sub">The simulated recording, <code>simulated-lp.dat</code>. Blue: samples. Gray: every other byte, at both ends of this file; both go to <code>residual</code>, and they are drawn wider than they are.</figcaption>
+<figcaption class="sub">The simulated recording, <code>simulated-gnrh.dat</code>. Blue: samples. Gray: every other byte, at both ends of this file; both go to <code>residual</code>, and they are drawn wider than they are.</figcaption>
 </figure>
 <ul>
   <li><strong>A series of recorded data</strong>, when the byte is part of a sample. Samples are stored in the numeric type the original used, with the scale to SI units, the unit, the sampling rate and the start time beside them. This is ordinary NWB that <code>pynwb</code> and other readers open.</li>
@@ -219,7 +219,7 @@
     <tr><td>PatchMaster recordings found on one lab computer, 2013 to 2021 software versions, 4.0 GB (not public; run with version 0.1.1; the twelve of March 2020 may be among them)</td><td class="n">166</td><td class="ok">166 of 166</td></tr>
     <tr><td>A PatchMaster recording left as seven separate files by a crash (not public). The bytes come back; 82.2 of its 89.8 MB are in no series, because the crash left them undescribed</td><td class="n">1</td><td class="ok">all 7 files</td></tr>
     <tr><td>ABF recordings from a second lab (not public)</td><td class="n">2</td><td class="ok">2 of 2</td></tr>
-    <tr><td>A simulated PatchMaster recording, in the repository</td><td class="n">1</td><td class="ok">1 of 1</td></tr>
+    <tr><td>Simulated PatchMaster recordings, in the repository: loose patch, and the GnRH neuron above</td><td class="n">2</td><td class="ok">2 of 2</td></tr>
   </tbody>
 </table>
 </div>
@@ -319,17 +319,20 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
       if (!t) return box;
       box.appendChild(el("p", "cap", where + (/V$/.test(t.unit) ? ": voltage" : /A$/.test(t.unit) ? ": current" : "") + " (" + t.unit + ") against time (s)"));
       var W = 320, H = 110, top = 6, bottom = 92, lo = Infinity, hi = -Infinity;
-      t.lo.forEach(function (v) { if (v < lo) lo = v; }); t.hi.forEach(function (v) { if (v > hi) hi = v; });
+      t.sweeps.forEach(function (s) { s.lo.forEach(function (v) { if (v < lo) lo = v; }); s.hi.forEach(function (v) { if (v > hi) hi = v; }); });
       if (!(hi > lo)) { hi = lo + 1; }
       var y = function (v) { return bottom - ((v - lo) / (hi - lo)) * (bottom - top); };
       var num = function (v) { return Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3); };
       // room for the longest label, its minus sign included
       var left = Math.max(34, 8 + 6.2 * Math.max(num(hi).length, num(lo).length, t.unit.length));
-      var x = function (i) { return left + (i / Math.max(1, t.hi.length - 1)) * (W - left - 4); };
-      var d = "M" + t.hi.map(function (v, i) { return x(i).toFixed(1) + " " + y(v).toFixed(1); }).join("L");
-      for (var i = t.lo.length - 1; i >= 0; i--) d += "L" + x(i).toFixed(1) + " " + y(t.lo[i]).toFixed(1);
+      var x = function (i, n) { return left + (i / Math.max(1, n - 1)) * (W - left - 4); };
       var g = svg("svg", { viewBox: "0 0 " + W + " " + H, class: "trace", role: "img", "aria-label": "The samples of " + t.label });
-      g.appendChild(svg("path", { d: d + "Z" }));
+      // each sweep as the band between its least and greatest value in each column, the later ones on top
+      t.sweeps.forEach(function (s) {
+        var d = "M" + s.hi.map(function (v, i) { return x(i, s.hi.length).toFixed(1) + " " + y(v).toFixed(1); }).join("L");
+        for (var i = s.lo.length - 1; i >= 0; i--) d += "L" + x(i, s.lo.length).toFixed(1) + " " + y(s.lo[i]).toFixed(1);
+        g.appendChild(svg("path", { d: d + "Z", class: t.sweeps.length > 1 ? "sw" : "" }));
+      });
       var label = function (text, xx, yy, anchor) { var e = svg("text", { x: xx, y: yy, "text-anchor": anchor || "start" }); e.textContent = text; g.appendChild(e); };
       label(num(hi), left - 4, top + 8, "end"); label(num(lo), left - 4, bottom, "end"); label(t.unit, left - 4, (top + bottom) / 2 + 4, "end");
       label("0", left, H - 4); label(t.seconds.toPrecision(3) + " s", W - 2, H - 4, "end");
@@ -504,10 +507,10 @@ node src/cli.ts verify FILE... --report REPORT.md</code></pre>
         .then(function (files) { run(files, {}, false); }, function (e) { say("The file could not be read: " + e.message, true); });
     });
     say("Converting the demonstration file in this page…");
-    fresh(panels.original, "The recording").appendChild(el("p", "sub", "simulated-lp.dat, being read…"));
+    fresh(panels.original, "The recording").appendChild(el("p", "sub", "simulated-gnrh.dat, being read…"));
     waiting("Being made from the recording…");
-    fetch("/demo/simulated-lp.dat").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
-      .then(function (b) { run([{ name: "simulated-lp.dat", bytes: b }], { timeZone: "UTC" }, true); }, function (e) { say("The demonstration file did not load: " + e.message, true); });
+    fetch("/demo/simulated-gnrh.dat").then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+      .then(function (b) { run([{ name: "simulated-gnrh.dat", bytes: b }], { timeZone: "UTC" }, true); }, function (e) { say("The demonstration file did not load: " + e.message, true); });
   })();
 </script>
 </body>

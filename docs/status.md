@@ -16,7 +16,7 @@ The round trip works.
 | Recordings two other laboratories published on Zenodo, 1.65 GB; the first two of its three records are from one laboratory ([sources and hashes](demonstration-zenodo-patchmaster.md)) | 24 of 26 identical; 2 refused, because their `.pul` was not published with them |
 | Twelve recordings of March 2020, voltage and current clamp, version 0.6.0 ([hashes](demonstration-pna-2020.md)); not public | 12 of 12 identical, valid, and rebuilt by the script each file carries |
 | Bundled recordings found on one lab computer, v2x73 of 2013 to v2x91 of 2021, version 0.1.1; 4.0 GB, 151,529 NWB series; not public. They may include the twelve | 166 of 166 identical |
-| The simulated recording, in the repository | identical |
+| The two simulated recordings, in the repository: loose patch (made by cerebro) and a GnRH neuron in current clamp (made by gaba_excites) | identical |
 
 - **Refused:** a file cut short, because its trees are at its end; PatchMaster Next 1.6 and later, recognized from the version inside the file.
 - **Only on made-up bytes:** big-endian files, and traces whose samples are interleaved.

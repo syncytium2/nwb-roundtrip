@@ -35,7 +35,7 @@ Every byte of the original goes to one of two places and is put back from there:
 
 ![The original file as a bar. Its samples go to /acquisition as ordinary NWB series, every other byte to /general/original_file/residual, and both are put back where the tables segments and residual_runs say, which gives the same file.](byte-map.svg)
 
-The simulated recording in the repository. Blue: samples, as ordinary NWB. Gray: every other byte, kept as it was, understood or
+The page's demonstration file, `fixtures/simulated-gnrh.dat`: a simulated current-clamp recording of a GnRH neuron. Blue: samples, as ordinary NWB. Gray: every other byte, kept as it was, understood or
 not; the gray ends are drawn wider than they are.
 
 ## What is read, and what is refused
@@ -57,7 +57,7 @@ Every file counted here came back identical. Two more from Zenodo were refused, 
 | Kind of recording | You can run these | Not public |
 |---|---|---|
 | ABF 1 and ABF 2 | 83 | 2 |
-| PatchMaster, one `.dat` (PatchMaster Next 1.0.0 and 1.5.0 included) | 31: one simulated and in the repository, 30 to download ([6 from HEKA and others](demonstration-public-patchmaster.md), [24 from Zenodo](demonstration-zenodo-patchmaster.md)) | 12 listed with their SHA-256 (a fingerprint of the bytes), and 166 given only as a count, which may include the 12 |
+| PatchMaster, one `.dat` (PatchMaster Next 1.0.0 and 1.5.0 included) | 32: two simulated and in the repository, 30 to download ([6 from HEKA and others](demonstration-public-patchmaster.md), [24 from Zenodo](demonstration-zenodo-patchmaster.md)) | 12 listed with their SHA-256 (a fingerprint of the bytes), and 166 given only as a count, which may include the 12 |
 | PatchMaster, left as separate files by a crash | none | 1 (82.2 of its 89.8 MB are in no series: the crash left them undescribed) |
 
 The files that are not public were run with older versions and have not been run again: the 166 with 0.1.1, the crashed one with
@@ -104,10 +104,10 @@ git checkout THE_COMMIT_YOU_WERE_SENT
 npm ci
 npm test
 git clone --depth 1 https://github.com/swharden/pyABF ../pyABF
-node src/cli.ts verify fixtures/simulated-lp.dat ../pyABF/data/abfs/*.abf
+node src/cli.ts verify fixtures/simulated-*.dat ../pyABF/data/abfs/*.abf
 ```
 
-`npm test` ends with `107 passed`. `verify` ends with `84 of 84 identical after the round trip`; that count is for pyABF's
+`npm test` ends with `109 passed`. `verify` ends with `85 of 85 identical after the round trip`; that count is for pyABF's
 commit `3ad9cd6f`, and a later one may hold more files. For the checks in Python:
 
 ```

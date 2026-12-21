@@ -58,7 +58,7 @@ Every byte of the original goes to one of two places and is put back from there:
 
 ![The original file as a bar. Its samples go to /acquisition as ordinary NWB series, every other byte to /general/original_file/residual, and both are put back where the tables segments and residual_runs say, which gives the same file.](docs/byte-map.svg)
 
-The simulated recording in the repository. Blue: samples, as ordinary NWB. Gray: every other byte, kept as it was, understood or
+The page's demonstration file, `fixtures/simulated-gnrh.dat`: a simulated current-clamp recording of a GnRH neuron. Blue: samples, as ordinary NWB. Gray: every other byte, kept as it was, understood or
 not; the gray ends are drawn wider than they are.
 
 The two places in the NWB file:
@@ -85,7 +85,7 @@ too. A file whose layout it does not know is refused, not converted.
 [docs/validation.md](docs/validation.md) says everything that has been checked, how, and what has not, including
 rebuilds by AI agents given only an NWB file. No person outside the project has done one yet.
 
-[docs/demonstration.md](docs/demonstration.md) is the record: 84 files (the simulated PatchMaster recording and the 83
+[docs/demonstration.md](docs/demonstration.md) is the record: 85 files (the two simulated PatchMaster recordings and the 83
 public ABF files of the pyABF project), each converted to NWB, rebuilt from the NWB file alone, and compared by
 SHA-256, with each file's hash in the table. Anyone can repeat it, on those files or their own:
 
@@ -113,7 +113,7 @@ PatchMaster itself stored for each trace.
 | | Bytes come back | Samples in SI units, against another reader | Amplifier settings | Command waveform | Run in the page |
 |---|---|---|---|---|---|
 | ABF 1 and ABF 2 | 83 public files, 2 not public | pyABF and Neo, 83 files | the low-pass filter, as a field; the gain, in the scale and the comments; both where the amplifier reported them to Clampex, Axon's recording program | step protocols only | 2 public files |
-| PatchMaster, one `.dat` | 30 public; 1 simulated; not public: 12 listed by hash, and 166 that may include them | the limits PatchMaster stored, 30 files; no other reader | decoded; the bridge is an assumption | not done | 6 public files, 1 simulated |
+| PatchMaster, one `.dat` | 30 public; 2 simulated; not public: 12 listed by hash, and 166 that may include them | the limits PatchMaster stored, 30 files; no other reader | decoded; the bridge is an assumption | not done | 6 public files, 1 simulated |
 | PatchMaster Next | 1.0.0 and 1.5.0, counted above; 1.1 to 1.4 not run | as above | decoded | not done | both files |
 | PatchMaster Next 1.6 and later | recognized from the version inside the file, and refused | | | | |
 | PatchMaster, separate files left by a crash | 1 file, not public; 82.2 of its 89.8 MB in no series | not compared | decoded | not done | not run |

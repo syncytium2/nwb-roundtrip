@@ -1,6 +1,6 @@
 # Round-trip demonstration
 
-nwb-roundtrip 0.7.1, Node v25.9.0, 2026-12-19. **84 of 84 identical after the round trip** (273.9 MB in all).
+nwb-roundtrip 0.7.1, Node v25.9.0, 2026-12-21. **85 of 85 identical after the round trip** (274.5 MB in all).
 
 For each file: it was converted to NWB and the NWB file closed; the original was then rebuilt from the NWB file alone
 and written to disk; the SHA-256 of the rebuilt file was compared with the SHA-256 of the original. "Identical" means
@@ -13,6 +13,7 @@ opens the NWB file with pynwb.
 
 | File | Rebuilt from the NWB file | Format | Bytes | NWB series | In series | SHA-256 of the original |
 |---|---|---|---|---|---|---|
+| simulated-gnrh.dat | identical | PatchMaster, one `.dat` | 629494 | 19 | 96.6% | `cbc37b45919276a76f3edb0bdc393f62d86c64754ffe0e699d994cfaffc12455` |
 | simulated-lp.dat | identical | PatchMaster, one `.dat` | 248376 | 2 | 96.6% | `d710b0c16cd3f59047d926ab0cdd94d8ae38d6efa1e98c878e42b846952f9aca` |
 | 05210017_vc_abf1.abf | identical | ABF 1 | 1448960 | 12 | 99.4% | `417cc985caac74ab6e4a3374cde9e172dada602b6cf1b02fc472c3a5dd03f8f8` |
 | 130618-1-12.abf | identical | ABF 1 | 302048 | 3 | 99.3% | `e0199b3fe26f54ab07c7635d43bda6ddcbe257bf75454f9fc6062cb4fc82d4f3` |

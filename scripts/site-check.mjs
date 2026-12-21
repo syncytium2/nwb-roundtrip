@@ -140,7 +140,7 @@ try {
   });
   await visit("chosen", { width: 1440, height: 1000 }, async (page) => {
     await identical(page);
-    await page.locator("#pick").setInputFiles(join(SITE, "demo", "simulated-lp.dat"));
+    await page.locator("#pick").setInputFiles(join(SITE, "demo", "simulated-gnrh.dat"));
     const zone = page.locator("#p-original form select");
     await zone.waitFor({ timeout: 60000 });
     if ((await zone.inputValue()) !== "") throw new Error("the time zone was chosen before the person chose one");

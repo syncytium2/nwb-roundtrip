@@ -58,7 +58,7 @@ does the same for any list of files and writes a report.
 | A PatchMaster recording left as separate files by a crash. 82.2 of the 89.8 MB of its `.dat` are in no series: the crash left them undescribed, and they are kept as bytes. Version 0.2.1 | 1 (7 files) | all 7 identical |
 | ABF 1.84 recordings from a second lab, version 0.5.1 | 2 | 2 identical |
 
-The public ABF files and the simulated recording are listed with their hashes in [demonstration.md](demonstration.md),
+The public ABF files and the simulated recordings are listed with their hashes in [demonstration.md](demonstration.md),
 which anyone can remake; the public PatchMaster files and the twelve of March 2020 are in the files linked above. The 166,
 the crashed recording and the two ABF files are not public and are given as counts only.
 
@@ -74,7 +74,7 @@ understood come back too.
 `tools/restore_check.py` is a separate Python program. It reads the NWB file with h5py, follows the four steps above,
 and compares, and it checks that every byte is written once. `tools/abf_check.py` uses the same rebuild. It imports nothing
 from the converter, but the same author and AI wrote it, so it is separate code and not a separate reader.
-Run on the 83 public ABF files, the simulated recording, all 30 public PatchMaster recordings that convert, one PatchMaster recording that is not public and the crashed one: all rebuild byte for byte.
+Run on the 83 public ABF files, the two simulated recordings, all 30 public PatchMaster recordings that convert, one PatchMaster recording that is not public and the crashed one: all rebuild byte for byte.
 
 ### 3. Rebuilt from the file alone, by AI agents
 
@@ -115,7 +115,7 @@ twelve recordings of March 2020: all identical.
 
 **The written steps, on every public file.** 2026-12-19, version 0.6.2. Another AI session (Claude), working outside this
 repository, wrote its own rebuild (h5py and numpy) from the four steps at the top of this page and ran it on the 83
-public ABF files and the simulated PatchMaster recording, each converted by the tool: 84 of 84 identical, every byte
+public ABF files and the two simulated PatchMaster recordings, each converted by the tool: 85 of 85 identical, every byte
 written exactly once. It reported this to us; its script is not kept here. It also changed one sample in an NWB file, and
 `restore` refused it and wrote nothing. The same caution holds as above: the reader was not a person.
 
@@ -155,7 +155,7 @@ another reader: none has been compared.
 
 ### 6. The program's own tests
 
-107 automated tests, run before every deploy, on simulated and made-up data only.
+109 automated tests, run before every deploy, on simulated and made-up data only.
 
 ### 7. The page, in a browser
 

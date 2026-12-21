@@ -204,3 +204,25 @@ describe("PatchMaster stamps on both sides of the step where HEKA adds 2^32", ()
     expect(plan.remarks!.join(" ")).toMatch(/1 sweep\(s\) have a clock time before 1980/);
   });
 });
+
+describe("the page's demonstration file, fixtures/simulated-gnrh.dat", () => {
+  // made by scripts/simulated-gnrh.ts from gaba_excites's GnRH model (the commit is in fixtures/simulated-gnrh.truth.json)
+  const file = new Uint8Array(readFileSync(join(import.meta.dirname, "..", "fixtures", "simulated-gnrh.dat")));
+  const truth = JSON.parse(readFileSync(join(import.meta.dirname, "..", "fixtures", "simulated-gnrh.truth.json"), "utf8"));
+
+  it("is 19 current-clamp sweeps of a step family, and comes back byte for byte", async () => {
+    const plan = datSeries(await planDat(file), file);
+    expect(plan.series.map((s) => s.type)).toEqual(Array(19).fill("CurrentClampSeries"));
+    expect(plan.series.every((s) => s.unit === "volts" && s.rate === 20000 && s.segment.count === 16001)).toBe(true);
+    expect(truth.sweeps.map((s: { step_pA: number }) => s.step_pA)).toEqual(Array.from({ length: 19 }, (_, k) => -6 + 2 * k));
+    const out = join(mkdtempSync(join(tmpdir(), "gnrh-")), "g.nwb");
+    await datToNwb(file, out, { name: "simulated-gnrh.dat", utcOffset: "+00:00" });
+    expect(Buffer.compare((await nwbToOriginal(out)).bytes, file)).toBe(0);
+  });
+
+  it("holds spikes where the model fired: above 0 mV in those sweeps only", async () => {
+    const plan = datSeries(await planDat(file), file);
+    const peak = (k: number) => Math.max(...new Int16Array(file.slice(plan.series[k].segment.offset, plan.series[k].segment.offset + 2 * 16001).buffer)) * plan.series[k].conversion;
+    truth.sweeps.forEach((s: { spikes_in_step: number }, k: number) => expect(peak(k) > 0).toBe(s.spikes_in_step > 0));
+  });
+});

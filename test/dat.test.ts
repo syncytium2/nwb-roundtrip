@@ -198,10 +198,25 @@ describe("PatchMaster stamps on both sides of the step where HEKA adds 2^32", ()
     expect(plan.remarks!.join(" ")).toMatch(/run from 2004-08-24 to 2026-01-01/);
   });
 
-  it("give an impossible year as the file has it, and say so", async () => {
+  it("give an impossible year as the file has it, say so, and do not start the session there", async () => {
     const plan = await withSecond(3242724251.614); // FMN_DemoData.dat's fifth group
+    expect(plan.start!.slice(0, 19)).toBe("2026-01-01T12:00:00");
+    expect(plan.series[0].startingTime).toBeCloseTo(0, 3);
+    // the impossible sweep keeps its own clock: 1956-08-28T12:44:11.614, before the session
+    expect(plan.series[1].startingTime).toBeCloseTo((Date.parse("1956-08-28T12:44:11.614Z") - Date.UTC(2026, 0, 1, 12)) / 1000, 2);
+    expect(plan.remarks!.join(" ")).toMatch(/1 sweep\(s\) have a clock time before 1980 \(the earliest is 1956-08-28\).*the session, which starts at the earliest clock time that can be right \(2026-01-01\)/);
+  });
+
+  it("start at the earliest when no clock can be right", async () => {
+    const file = new Uint8Array(readFileSync(FIXTURE)), v = new DataView(file.buffer);
+    const { heka } = await planDat(file);
+    for (const se of heka.groups[0].series) for (const sw of se.sweeps) for (const t of [sw.time, se.time]) {
+      const stamp = new Uint8Array(8); new DataView(stamp.buffer).setFloat64(0, t, true);
+      for (let at = Buffer.from(file.buffer).indexOf(stamp); at >= 0; at = Buffer.from(file.buffer).indexOf(stamp, at + 1)) v.setFloat64(at, 3242724251.614 + (t - heka.groups[0].series[0].time), true);
+    }
+    const plan = datSeries(await planDat(file), file);
     expect(plan.start!.slice(0, 10)).toBe("1956-08-28");
-    expect(plan.remarks!.join(" ")).toMatch(/1 sweep\(s\) have a clock time before 1980/);
+    expect(plan.remarks!.join(" ")).toMatch(/Every sweep's clock time is before 1980/);
   });
 });
 

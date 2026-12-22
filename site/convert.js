@@ -267,10 +267,10 @@ function scan(facts, forAll, fixes, localZone = thisComputersZone(), layoutFixes
   });
 }
 function pairingOptions(p) {
-  const possible = possiblePairs(p);
+  const possible2 = possiblePairs(p);
   return [
-    `{"pairs": [${JSON.stringify(possible[0])}]}: which channel is the response and what drove it; a pair for each cell recorded. A stimulus is a command made from the protocol (stimulus_command) or a recorded channel that monitored it (stimulus_channel_name)`,
-    ...possible.length > 1 ? [`the pairs this file allows: ${possible.map((x) => `"${x.response_channel_name}" with ${x.stimulus_command !== void 0 ? `command "${x.stimulus_command}"` : `channel "${x.stimulus_channel_name}"`}`).join("; ")}`] : [],
+    `{"pairs": [${JSON.stringify(possible2[0])}]}: which channel is the response and what drove it; a pair for each cell recorded. A stimulus is a command made from the protocol (stimulus_command) or a recorded channel that monitored it (stimulus_channel_name)`,
+    ...possible2.length > 1 ? [`the pairs this file allows: ${possible2.map((x) => `"${x.response_channel_name}" with ${x.stimulus_command !== void 0 ? `command "${x.stimulus_command}"` : `channel "${x.stimulus_channel_name}"`}`).join("; ")}`] : [],
     `"unpaired": convert it with no stimulus paired with any response (for every file: --unpaired)`,
     `"skip": leave this file out of the batch`
   ];
@@ -917,11 +917,14 @@ async function planDat(bytes, companions = []) {
   const heka = await openHeka(bufferSource(bytes), pul ? { pul: bufferSource(pul) } : {});
   const traces = [];
   let sweepNumber = 0;
-  let earliest = null;
+  let earliest = null, earliestPossible = null;
   for (const group of heka.groups) for (const series of group.series) for (const sweep of series.sweeps) {
     const stampFrom = isTime(sweep.time) ? "sweep" : isTime(series.time) ? "series" : "not set";
     const stamp = stampFrom === "series" ? series.time : sweep.time;
-    if (stampFrom !== "not set" && (earliest === null || clockSeconds(stamp) < clockSeconds(earliest))) earliest = stamp;
+    if (stampFrom !== "not set") {
+      if (earliest === null || clockSeconds(stamp) < clockSeconds(earliest)) earliest = stamp;
+      if (possible(stamp) && (earliestPossible === null || clockSeconds(stamp) < clockSeconds(earliestPossible))) earliestPossible = stamp;
+    }
     for (const trace of sweep.traces) {
       const name = `g${group.index}_s${series.index}_sw${sweep.index}_t${trace.index}`;
       const interleaved = trace.interleaveSize > 0;
@@ -946,7 +949,8 @@ async function planDat(bytes, companions = []) {
     }
     sweepNumber++;
   }
-  return { heka, traces, start: earliest === null ? null : acquisitionClock(earliest), startStamp: earliest ?? 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
+  const start = earliestPossible ?? earliest;
+  return { heka, traces, start: start === null ? null : acquisitionClock(start), startStamp: start ?? 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
 }
 var DTYPE = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
 function madeHow(t, littleEndian) {
@@ -984,14 +988,19 @@ function undescribed(plan, size) {
 function oddClock(plan) {
   const timed = plan.traces.filter((t) => t.stampFrom !== "not set");
   if (!timed.length) return [];
-  const clocks = timed.map((t) => acquisitionClock(t.stamp)), last = clocks.reduce((a, b) => b > a ? b : a);
-  const early = new Set(timed.filter((_, i) => clocks[i] < "1980").map((t) => t.sweepNumber)).size;
-  const days = (Date.parse(last + "Z") - Date.parse(plan.start + "Z")) / 864e5;
+  const clocks = timed.map((t) => acquisitionClock(t.stamp));
+  const first = clocks.reduce((a, b) => b < a ? b : a), last = clocks.reduce((a, b) => b > a ? b : a);
+  const early = new Set(timed.filter((_, i) => clocks[i] < CLOCK_FLOOR).map((t) => t.sweepNumber)).size;
+  const possibleClocks = clocks.filter((c) => c >= CLOCK_FLOOR);
+  const firstPossible = possibleClocks.length ? possibleClocks.reduce((a, b) => b < a ? b : a) : first;
+  const days = (Date.parse(last + "Z") - Date.parse(firstPossible + "Z")) / 864e5;
   return [
-    ...early ? [`${early} sweep(s) have a clock time before 1980 (the earliest is ${plan.start.slice(0, 10)}), which cannot be right. It is written as the file gives it.`] : [],
-    ...days > 366 ? [`The sweeps' clock times run from ${plan.start.slice(0, 10)} to ${last.slice(0, 10)}: recordings of different days in one file, or a clock that was wrong. The NWB file's session starts at the earliest.`] : []
+    ...early ? [possibleClocks.length ? `${early} sweep(s) have a clock time before 1980 (the earliest is ${first.slice(0, 10)}), which cannot be right. Each is written as the file gives it, so they start before the session, which starts at the earliest clock time that can be right (${firstPossible.slice(0, 10)}).` : `Every sweep's clock time is before 1980 (the earliest is ${first.slice(0, 10)}), which cannot be right. They are written as the file gives them, and the session starts at the earliest.`] : [],
+    ...days > 366 ? [`The sweeps' clock times run from ${firstPossible.slice(0, 10)} to ${last.slice(0, 10)}: recordings of different days in one file, or a clock that was wrong. The NWB file's session starts at the first of them.`] : []
   ];
 }
+var CLOCK_FLOOR = "1980";
+var possible = (stamp) => acquisitionClock(stamp) >= CLOCK_FLOOR;
 function datSeries(plan, bytes) {
   const { heka } = plan;
   const amps = readAmplifiers(bytes, heka, plan.ampFile);
@@ -33029,7 +33038,7 @@ function planAbf(bytes) {
 
 // src/nwb.ts
 var TOOL = "nwb-roundtrip";
-var VERSION = "0.7.1";
+var VERSION = "0.7.2";
 var NDX = "ndx-roundtrip";
 var REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 var ORIGINAL = "general/original_file";

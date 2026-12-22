@@ -58,7 +58,11 @@ An NWB series' start is its sweep's time, plus the start of its time axis.
 - **Clock times that cannot be right are written as the file gives them, and said.** HEKA's public `FMN_DemoData.dat` joins
   recordings whose clocks run from 1956 to 2024. Versions before 0.7.1 subtracted its stamps before HEKA's step that adds 2^32
   seconds to some of them, and put 410 of its 852 NWB series 136 years late. No other public file is affected. A file
-  joined like this one should be converted again. `tools/clock_check.py` works every start out again in Python: 6,500 starts
+  joined like this one should be converted again. Two of its series, 46 sweeps, have stamps that HEKA's recipe puts in
+  1956, before any PatchMaster. From 0.7.2 such a clock does not set the session's start: the session starts at the
+  earliest clock time that can be right (here 2004-08-24), and those sweeps keep their own clock, so they start before
+  it (NWB Inspector reports each as a negative start). Before 0.7.2 the session started in 1956. Each sweep's time is the
+  same either way; only the time it is counted from moves. `tools/clock_check.py` works every start out again in Python: 6,500 starts
   in the 30 public files, none wrong.
 - **A trace's own time offset** (817 traces in 24 of the public files, at most half a sample) is in the series' `comments` and
   is not added.

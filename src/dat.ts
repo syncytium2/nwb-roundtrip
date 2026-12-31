@@ -77,11 +77,17 @@ export async function planDat(bytes: Uint8Array, companions: readonly Companion[
   const heka = await openHeka(bufferSource(bytes), pul ? { pul: bufferSource(pul) } : {});
   const traces: DatTrace[] = [];
   let sweepNumber = 0;
-  let earliest: number | null = null;
+  // The session starts at the earliest clock that can be right, so that a clock before PatchMaster existed does not
+  // set it; when none can, at the earliest of all. Either way every sweep's time is its own clock: only the reference
+  // the offsets are counted from moves.
+  let earliest: number | null = null, earliestPossible: number | null = null;
   for (const group of heka.groups) for (const series of group.series) for (const sweep of series.sweeps) {
     const stampFrom = isTime(sweep.time) ? "sweep" : isTime(series.time) ? "series" : "not set";
     const stamp = stampFrom === "series" ? series.time : sweep.time;
-    if (stampFrom !== "not set" && (earliest === null || clockSeconds(stamp) < clockSeconds(earliest))) earliest = stamp;
+    if (stampFrom !== "not set") {
+      if (earliest === null || clockSeconds(stamp) < clockSeconds(earliest)) earliest = stamp;
+      if (possible(stamp) && (earliestPossible === null || clockSeconds(stamp) < clockSeconds(earliestPossible))) earliestPossible = stamp;
+    }
     for (const trace of sweep.traces) {
       const name = `g${group.index}_s${series.index}_sw${sweep.index}_t${trace.index}`;
       const interleaved = trace.interleaveSize > 0;
@@ -96,7 +102,8 @@ export async function planDat(bytes: Uint8Array, companions: readonly Companion[
     }
     sweepNumber++;
   }
-  return { heka, traces, start: earliest === null ? null : acquisitionClock(earliest), startStamp: earliest ?? 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
+  const start = earliestPossible ?? earliest;
+  return { heka, traces, start: start === null ? null : acquisitionClock(start), startStamp: start ?? 0, unbundled, ampFile: unbundled ? beside(".amp") : null };
 }
 
 const DTYPE: Record<string, Dtype> = { int16: "<h", int32: "<i", real32: "<f", real64: "<d" };
@@ -148,19 +155,30 @@ export function undescribed(plan: DatPlan, size: number): { before: number; betw
 
 /**
  * What to say of clock times that cannot all be right, or null. The times are written as the file's clock gives them, and
- * none is corrected: only the person who recorded can say what they should be. 1980 is before any PatchMaster.
+ * none is corrected: only the person who recorded can say what they should be.
  */
 function oddClock(plan: DatPlan): string[] {
   const timed = plan.traces.filter((t) => t.stampFrom !== "not set");
   if (!timed.length) return [];
-  const clocks = timed.map((t) => acquisitionClock(t.stamp)), last = clocks.reduce((a, b) => (b > a ? b : a));
-  const early = new Set(timed.filter((_, i) => clocks[i] < "1980").map((t) => t.sweepNumber)).size;
-  const days = (Date.parse(last + "Z") - Date.parse(plan.start + "Z")) / 86400000;
+  const clocks = timed.map((t) => acquisitionClock(t.stamp));
+  const first = clocks.reduce((a, b) => (b < a ? b : a)), last = clocks.reduce((a, b) => (b > a ? b : a));
+  const early = new Set(timed.filter((_, i) => clocks[i] < CLOCK_FLOOR).map((t) => t.sweepNumber)).size;
+  const possibleClocks = clocks.filter((c) => c >= CLOCK_FLOOR);
+  const firstPossible = possibleClocks.length ? possibleClocks.reduce((a, b) => (b < a ? b : a)) : first;
+  const days = (Date.parse(last + "Z") - Date.parse(firstPossible + "Z")) / 86400000;
   return [
-    ...(early ? [`${early} sweep(s) have a clock time before 1980 (the earliest is ${plan.start!.slice(0, 10)}), which cannot be right. It is written as the file gives it.`] : []),
-    ...(days > 366 ? [`The sweeps' clock times run from ${plan.start!.slice(0, 10)} to ${last.slice(0, 10)}: recordings of different days in one file, or a clock that was wrong. The NWB file's session starts at the earliest.`] : []),
+    ...(early
+      ? [possibleClocks.length
+        ? `${early} sweep(s) have a clock time before 1980 (the earliest is ${first.slice(0, 10)}), which cannot be right. Each is written as the file gives it, so they start before the session, which starts at the earliest clock time that can be right (${firstPossible.slice(0, 10)}).`
+        : `Every sweep's clock time is before 1980 (the earliest is ${first.slice(0, 10)}), which cannot be right. They are written as the file gives them, and the session starts at the earliest.`]
+      : []),
+    ...(days > 366 ? [`The sweeps' clock times run from ${firstPossible.slice(0, 10)} to ${last.slice(0, 10)}: recordings of different days in one file, or a clock that was wrong. The NWB file's session starts at the first of them.`] : []),
   ];
 }
+
+/** 1980 is before any PatchMaster: a clock time earlier than this cannot be right. */
+const CLOCK_FLOOR = "1980";
+const possible = (stamp: number) => acquisitionClock(stamp) >= CLOCK_FLOOR;
 
 /** The recording as the NWB writer takes it. */
 export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {

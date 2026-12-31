@@ -14,7 +14,7 @@ The NWB file records the original's SHA-256 (a fingerprint of its bytes: equal f
 rebuilds the original from the file it has just written and compares before it reports success. A conversion that cannot be
 reversed exactly is an error, not a warning.
 
-**State, 2026-12-19: version 0.7.1, public and early. No one outside the project has reviewed it yet; a reviewer can
+**State, 2026-12-22: version 0.7.2, public and early. No one outside the project has reviewed it yet; a reviewer can
 start at [docs/review.md](docs/review.md).** See [what is and is not done](#what-is-and-is-not-done) before relying on it: above all,
 PatchMaster samples have been compared with the limits PatchMaster stored, and not yet with another program's reading.
 

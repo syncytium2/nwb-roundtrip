@@ -1,6 +1,6 @@
 # How nwb-roundtrip is validated
 
-nwb-roundtrip 0.7.1, 2026-12-19.
+nwb-roundtrip 0.7.2, 2026-12-22.
 
 ## The claim
 
@@ -150,7 +150,10 @@ another reader: none has been compared.
   PatchMaster recordings that convert, and ABF 1 and ABF 2 files.
 - NWB Inspector 0.7.2 and DANDI's validator (dandi 0.82.0): the only findings are about what a recording does not
   hold (subject and cell ID; and, as NWB Inspector's suggestions, experimenter, experiment description, institution and
-  keywords). With subject and cell ID given on the command line, DANDI's only remark is "not inside a Dandiset".
+  keywords). With subject and cell ID given on the command line, DANDI's only remark is "not inside a Dandiset". One
+  public file has more: in `FMN_DemoData.dat` 46 sweeps have a clock before 1980, which cannot be right, and from 0.7.2
+  they start before the session (which starts at the earliest clock that can be right), so NWB Inspector reports 92 of
+  its series as starting at a negative time.
 - The extension's types and added fields read back with plain pynwb.
 
 ### 6. The program's own tests

@@ -1,6 +1,6 @@
 # Round-trip demonstration: public PatchMaster and PatchMaster Next files
 
-nwb-roundtrip 0.7.1, Node v25.9.0, 2026-12-19. **6 of 6 identical after the round trip** (23.1 MB in all).
+nwb-roundtrip 0.7.2, Node v25.9.0, 2026-12-22. **6 of 6 identical after the round trip** (23.1 MB in all).
 
 Laboratories' published recordings are in [demonstration-zenodo-patchmaster.md](demonstration-zenodo-patchmaster.md).
 

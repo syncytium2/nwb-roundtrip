@@ -17,6 +17,10 @@ by what its type is made from (a lab's own type included), and each must be in a
 recording must have its sweep number and its electrode, where the NWB file states both; must be the stimulus that NWB's
 IntracellularRecordingsTable puts with that recording, where the file has one; and must begin when the recording does,
 where the starts of the file's recordings differ. Pairs that nothing in the file can judge are counted.
+
+A plain TimeSeries that may be a recording is held to the same: listed here by its own rule (no unit said, or one of voltage or
+current), and in an ABF or said to be left out. Its unit and rate are what a person said (saidByAPerson in the .json); that
+they are right is the person's word, and is not checked.
 """
 import collections
 import datetime
@@ -41,11 +45,13 @@ def first(x):
     return x.decode() if isinstance(x, bytes) else x
 
 
-def series(h, path, unit, choices):
+def series(h, path, unit, choices, said=None):
     """A series in the ABF's unit, NaN left in, as the NWB file states it or as the person said it is stored."""
     d = h[path]["data"]
     conv, off = float(first(d.attrs.get("conversion", 1.0))), float(first(d.attrs.get("offset", 0.0)))
     x = d[:].astype(np.float64)
+    if said:
+        return (x * conv + off) * (TO[said["answer"]["unit"]] / TO[unit])
     units = choices.get("units")
     if isinstance(units, dict):
         for key, stored in units.items():
@@ -62,6 +68,19 @@ def patch_clamp(nwb):
         f = io.read()
         return {f"/{where}/{name}" for where, held in (("acquisition", f.acquisition), ("stimulus/presentation", f.stimulus))
                 for name, x in held.items() if isinstance(x, pynwb.icephys.PatchClampSeries)}
+
+
+def unlabeled(nwb):
+    """The path of every plain TimeSeries in acquisition that may be a recording: a rate, one dimension, and such a unit."""
+    out = set()
+    with h5py.File(nwb, "r") as h:
+        for name, x in h["acquisition"].items():
+            if first(x.attrs.get("neurodata_type", "")) != "TimeSeries" or "starting_time" not in x or x["data"].ndim != 1 or not x["data"].size:
+                continue
+            unit = str(first(x["data"].attrs.get("unit", ""))).strip()
+            if unit.lower() in ("", "unknown", "unspecified", "not specified", "n/a", "na", "none", "au", "a.u.", "a.u", "au.") or unit in TO or re.fullmatch("(milli|micro|nano|pico)?(volt|ampere|amp)s?", unit.lower()):
+                out.add(f"/acquisition/{name}")
+    return out
 
 
 def table(h):
@@ -122,12 +141,17 @@ def check(nwb, path, seen, left, count):
     n = AxonRawIO(filename=path)
     n.parse_header()
     n_ch = n.header["signal_channels"]
+    said = about.get("saidByAPerson")
     floats = about["samples"].startswith("32-bit")
     left.update(re.match(r"(/\S+?)(?:: |$)", x).group(1) for x in about["seriesLeftOut"] if x.startswith("/"))
     with h5py.File(nwb, "r") as h:
         sweeps = len(about["channels"][0]["series"])
         count["sweeps"] += sweeps
         rate = float(first(h[about["channels"][0]["series"][0]]["starting_time"].attrs["rate"]))
+        stated = rate
+        if said:
+            rate = said["answer"]["samplesPerSecond"]
+            count["said by a person"] += sweeps
         if a.sweepCount != sweeps or n.segment_count(0) != sweeps:
             say(f"{sweeps} sweeps; pyABF reads {a.sweepCount}, Neo {n.segment_count(0)}")
         if a.channelCount != len(about["channels"]) or len(n_ch) != len(about["channels"]):
@@ -139,7 +163,7 @@ def check(nwb, path, seen, left, count):
         starts = [float(first(h[p]["starting_time"][()])) for p in about["channels"][0]["series"]]
         real = about["sweepStarts"].startswith("as the NWB")
         long = a.sweepPointCount / rate
-        if not real and sweeps > 1 and all(np.isfinite(starts)) and all(y - x >= long - 1e-3 for x, y in zip(starts, starts[1:])):
+        if not real and rate == stated and sweeps > 1 and all(np.isfinite(starts)) and all(y - x >= long - 1e-3 for x, y in zip(starts, starts[1:])):
             say("the NWB file gives starts that fit, and the ABF was not given them")
         count["starts compared" if real else "starts not compared"] += sweeps
         iso = re.sub(r"(Z|[+-]\d\d:?\d\d)$", "", str(first(h["timestamps_reference_time" if "timestamps_reference_time" in h else "session_start_time"][()])))
@@ -156,7 +180,7 @@ def check(nwb, path, seen, left, count):
                     bad = pair(h, about["channels"][int(ch["name"].split()[1])]["series"][s], p, count)
                     if bad:
                         say(bad)
-                want = series(h, p, ch["unit"], about["choices"])
+                want = series(h, p, ch["unit"], about["choices"], said)
                 a.setSweep(s, channel=c)
                 raw = n.get_analogsignal_chunk(block_index=0, seg_index=s, stream_index=0, channel_indexes=[c])
                 neo = n.rescale_signal_raw_to_float(raw, dtype="float64", stream_index=0, channel_indexes=[c])[:, 0]
@@ -206,7 +230,7 @@ def main():
         return 1
     nwb, abfs = sys.argv[1], sys.argv[2:]
     bad, seen, left = 0, {}, set()
-    count = {"sweeps": 0, "starts compared": 0, "starts not compared": 0, "commands in the table": 0, "pairs": 0, "pairs by the table": 0, "pairs not judged": 0, "largest": {}}
+    count = {"sweeps": 0, "starts compared": 0, "starts not compared": 0, "commands in the table": 0, "pairs": 0, "pairs by the table": 0, "pairs not judged": 0, "said by a person": 0, "largest": {}}
     with h5py.File(nwb, "r") as h:
         count["table"] = table(h)
         count["starts"] = collections.Counter(began(x) for k, x in h["acquisition"].items() if isinstance(x, h5py.Group))
@@ -220,7 +244,8 @@ def main():
             print(f"FAIL {path.split('/')[-1]}")
             for w in wrong[:5]:
                 print(f"     {w}")
-    there = patch_clamp(nwb)
+    maybe = unlabeled(nwb)
+    there = patch_clamp(nwb) | maybe
     lost, twice = sorted(there - set(seen) - left), sorted(p for p, k in seen.items() if k > 1)
     for what, which in (("in no ABF given, and not said to be left out", lost), ("in more than one place", twice)):
         if which:
@@ -229,6 +254,8 @@ def main():
     largest = " and ".join(f"{v:.2g} {u}" for u, v in count["largest"].items()) or "under one part in a million"
     print(f"{nwb.split('/')[-1]}: {'FAILED' if bad else 'agrees'}. {len(abfs)} ABF files, {count['sweeps']} sweeps, read with pyABF {pyabf.__version__} and Neo")
     print(f"  series: {len(there)} in the NWB file, {len(there & set(seen))} in the ABF files, {len(there & left)} left out and said to be")
+    if maybe:
+        print(f"  not labeled: {len(maybe)} of them; {count['said by a person']} exported in the unit and at the rate a person gave, which is not checked")
     print(f"  samples: both readers; largest change {largest}")
     print(f"  sweep starts: {count['starts compared']} compared (Neo), {count['starts not compared']} not, where the NWB file gives none that an ABF can hold")
     print(f"  commands: {count['commands in the table']} in the epoch table, compared with pyABF's")

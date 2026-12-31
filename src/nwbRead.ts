@@ -29,6 +29,23 @@ export interface NwbSeries {
   data: Samples;
 }
 
+/**
+ * A plain TimeSeries that may be a recording from a cell: it has a sampling rate, and a unit that is not said or is one of
+ * voltage or current. Nothing in the file says which clamp, so a person has to (src/unlabeled.ts).
+ */
+export interface UnlabeledSeries {
+  path: string;
+  name: string;
+  description: string;
+  /** As stated: "unknown", "", "mV". */
+  unit: string;
+  conversion: number;
+  offset: number;
+  rate: number;
+  start: number | null;
+  data: Samples;
+}
+
 export interface NwbIcephys {
   /** timestamps_reference_time, or session_start_time: ISO 8601 as the file has it. */
   reference: string;
@@ -36,6 +53,7 @@ export interface NwbIcephys {
   /** True when this tool wrote the file, so that it holds its original. */
   holdsOriginal: boolean;
   series: NwbSeries[];
+  unlabeled: UnlabeledSeries[];
   /** What is not exported, and why, a line each. */
   leftOut: string[];
 }
@@ -60,6 +78,16 @@ function target(f: H5File, path: string): string | null {
 // PatchClampSeries itself is a recording that does not say which clamp
 const RESPONSES = ["VoltageClampSeries", "CurrentClampSeries", "IZeroClampSeries", "PatchClampSeries"];
 const STIMULI = ["VoltageClampStimulusSeries", "CurrentClampStimulusSeries", "PatchClampSeries"];
+
+/** A stated unit that is one of voltage or current, as this tool writes it; "" when none is said; null when it is of something else. */
+export function electricalUnit(stated: string): string | null {
+  if (/^(unknown|unspecified|not specified|n\/?a|none|a\.?u\.?|)$/i.test(stated.trim())) return "";
+  const m = /^(milli|micro|nano|pico|m|u|\u00b5|\u03bc|n|p)?(volts?|amperes?|amps?|V|A)$/.exec(stated.trim().replace(/^[a-z]*(volt|amp|ampere)s?$/i, (w) => w.toLowerCase()));
+  if (!m) return null;
+  const prefix = { milli: "m", micro: "u", nano: "n", pico: "p", "\u00b5": "u", "\u03bc": "u" }[m[1] ?? ""] ?? m[1] ?? "";
+  const unit = prefix + (/^v/i.test(m[2]) ? "V" : "A");
+  return ["V", "mV", "uV", "A", "mA", "uA", "nA", "pA"].includes(unit) ? unit : null;
+}
 
 /** What each type is made from, as the schemas stored in the file (/specifications) define it. */
 function madeFrom(f: H5File): Map<string, string> {
@@ -89,7 +117,7 @@ export async function readIcephys(path: string): Promise<NwbIcephys> {
   try {
     const text = (p: string) => string((f.get(p) as H5Dataset | null)?.value);
     if (!f.get("session_start_time")) throw new Error("not an NWB 2 file: it has no session_start_time");
-    const series: NwbSeries[] = [], leftOut: string[] = [];
+    const series: NwbSeries[] = [], unlabeled: UnlabeledSeries[] = [], leftOut: string[] = [];
     const others = new Map<string, number>(), from = madeFrom(f);
     const coreOf = (type: string, types: readonly string[]) => {
       for (let t: string | undefined = type, n = 0; t !== undefined && n < 20; t = from.get(t), n++) if (types.includes(t)) return t;
@@ -102,7 +130,8 @@ export async function readIcephys(path: string): Promise<NwbIcephys> {
         const p = `${where}/${name}`;
         const s = f.get(p) as H5Group | null;
         const stated = string(s?.attrs?.neurodata_type?.value) || "object with no type", type = coreOf(stated, types) ?? stated;
-        if (!types.includes(type)) { others.set(`/${where}: ${type}`, (others.get(`/${where}: ${type}`) ?? 0) + 1); continue; }
+        const plain = role === "response" && stated === "TimeSeries" && electricalUnit(string((f.get(`${p}/data`) as H5Dataset | null)?.attrs?.unit?.value)) !== null;
+        if (!types.includes(type) && !plain) { others.set(`/${where}: ${type}`, (others.get(`/${where}: ${type}`) ?? 0) + 1); continue; }
         const no = (why: string) => leftOut.push(`/${p}: ${why}`);
         const d = f.get(`${p}/data`) as H5Dataset | null, t = f.get(`${p}/starting_time`) as H5Dataset | null;
         if (!d) { no("it has no data"); continue; }
@@ -110,13 +139,21 @@ export async function readIcephys(path: string): Promise<NwbIcephys> {
         if (d.shape?.length !== 1) { no(`its data have ${d.shape?.length} dimensions, not one`); continue; }
         const rate = number(t.attrs.rate?.value), unit = string(d.attrs.unit?.value);
         if (rate === null || !(rate > 0)) { no("it states no sampling rate"); continue; }
-        if (unit !== "volts" && unit !== "amperes") { no(`its unit is "${unit}", not volts or amperes`); continue; }
+        if (!plain && unit !== "volts" && unit !== "amperes") { no(`its unit is "${unit}", not volts or amperes`); continue; }
         const data = d.value;
         if (!ArrayBuffer.isView(data) || data instanceof BigInt64Array || data instanceof BigUint64Array || data instanceof DataView) { no(`its samples (${String(d.dtype)}) are not numbers this reader takes`); continue; }
         if ((data as Samples).length === 0) { no("it has no samples"); continue; }
+        if (plain) {
+          const at = number(t.value);
+          unlabeled.push({
+            path: `/${p}`, name, description: string(s!.attrs.description?.value), unit, rate, data: data as Samples,
+            conversion: number(d.attrs.conversion?.value) ?? 1, offset: number(d.attrs.offset?.value) ?? 0, start: at !== null && Number.isFinite(at) ? at : null,
+          });
+          continue;
+        }
         const start = number(t.value), protocol = string(s!.attrs.stimulus_description?.value).trim();
         series.push({
-          path: `/${p}`, name, role, type, unit, rate, data: data as Samples,
+          path: `/${p}`, name, role, type, unit: unit as NwbSeries["unit"], rate, data: data as Samples,
           conversion: number(d.attrs.conversion?.value) ?? 1, offset: number(d.attrs.offset?.value) ?? 0,
           start: start !== null && Number.isFinite(start) ? start : null,
           sweep: number(s!.attrs.sweep_number?.value), electrode: target(f, `${p}/electrode`),
@@ -125,7 +162,7 @@ export async function readIcephys(path: string): Promise<NwbIcephys> {
       }
     }
     for (const [what, n] of others) leftOut.push(`${what}, ${n} of them: not a patch-clamp recording or stimulus`);
-    return { reference: text("timestamps_reference_time") || text("session_start_time"), identifier: text("identifier"), holdsOriginal: !!f.get("general/original_file"), series, leftOut };
+    return { reference: text("timestamps_reference_time") || text("session_start_time"), identifier: text("identifier"), holdsOriginal: !!f.get("general/original_file"), series, unlabeled, leftOut };
   } finally {
     f.close();
   }

@@ -192,6 +192,10 @@ while calling them exact. The check then took its tolerance from the export's ow
 corrected in 0.7.1. 0.7.0 also refused, or left series out of, NWB files whose
 series are types of their own made from NWB's, this tool's among them, and said wrongly that they were not patch-clamp series.
 
+**Series that are not labeled.** 002134's 540 sweeps are plain `TimeSeries` with no unit. A person now says what each group is, on graphs. With answers of
+ours, 270 were exported, and pyABF and Neo read every sample back in the unit and at the rate given. Whether those are right rests on the person: no
+check here can tell. The ten files above export to the same bytes as before (2026-12-31).
+
 Not opened in Clampfit, or read by anything but pyABF and Neo.
 
 ## What the round trip does not cover

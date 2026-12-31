@@ -245,8 +245,14 @@ One NWB file becomes one ABF for each run of sweeps with the same rate, length, 
 steps goes in the ABF's epoch table; any other command is a channel named `Cmd`. Beside each ABF a `.json` file says which
 series are in it, how far any sample was changed, which series were left out, and whether the sweeps' starts are the NWB
 file's. The export stops and asks when the file leaves
-something open:
+something open. **It takes patch-clamp recordings only.** Labeled extracellular recordings (`ElectricalSeries`) are refused; this was tried on one
+file, from DANDI 000233. Series that may be recordings from a cell and are not labeled (a plain `TimeSeries` in `acquisition` with a
+sampling rate, whose unit is missing, "unknown", or one of voltage or current) are shown to you as graphs. `export` writes a page, `NAME-review.html`, and
+stops. Open the page in a browser: for each group of sweeps it proposes a unit, a clamp and a sampling rate from the size of the numbers, and you
+confirm, correct or leave out. It saves your answers as a file, and nothing is exported until every group has one. The
+page holds a drawing of the recording and sends nothing anywhere.
 
+- `--answers ANSWERS.json`, the file the page saved, or `--unlabeled leave-out`, for series that are not labeled.
 - `--samples integers|floats`, when 16-bit integers would round the samples by more than one part in a million. It gives
   the largest change each would make. `floats` may be asked for at any time.
   Integers go in an ABF 1.83 file, which older programs read too; floats go in an ABF 2 file.
@@ -255,7 +261,7 @@ something open:
 - `--link-by-name` or `--no-link`, when only their names say which stimulus goes with which recording.
 
 Run on 2026-12-19, version 0.7.1, on one file from each of eleven DANDI dandisets ([which files, and the
-commands](docs/export-dandi-files.md)). Ten were exported; 002134 holds no patch-clamp series and was refused. The ABF files
+commands](docs/export-dandi-files.md)). Ten were exported. 002134 was refused by that version, and is [described below](#a-file-whose-recordings-are-not-labeled). The ABF files
 were read back by `tools/export_check.py`:
 
 - pyABF 2.3.8 and Neo 0.14.6 both give every sample as the NWB file has it, apart from the rounding given below under "Largest change to a sample", with the rate, the
@@ -279,7 +285,7 @@ were read back by `tools/export_check.py`:
 | 001545 | 16 | 1 | the unit | none | none in the file |
 | 001750 | 28 | 1 | integers or floats | 0.0013 pA as integers | overlap |
 | 001789 | 6 | 1 | stimuli linked by name only | none | none in the file |
-| 002134 | none | none | refused: it holds no patch-clamp series | | |
+| 002134 | none | none | refused by 0.7.1: its recordings are not labeled as patch clamp | | |
 
 "None" means that no sample changed by more than one part in a million of the largest one, apart from the rounding of 32-bit
 floats. "None in the file" means missing, or the same for every sweep.
@@ -289,6 +295,14 @@ A lab's own series types are exported too, when the file's stored schema says th
 export: five public PatchMaster recordings were converted, and four were exported and checked the same way (`HEKA_Example_File`,
 `FMN_DemoData` with `--samples integers`, `2026-05-19_001` and `Evoked_APs`). The fifth, `DemoData`, holds
 no series from an amplifier and is refused, with a reminder that `restore` gives its original back.
+
+### A file whose recordings are not labeled
+
+002134 holds 540 sweeps as plain `TimeSeries`, with the unit "unknown" and sampling rates of 50 and 25 per second. Version 0.7.1 refused it, saying that it
+held no patch-clamp series. Drawn, the sweeps look like a current-clamp step family and evoked currents in voltage clamp, sampled 1,000 times faster than the file says.
+On 2026-12-31 its eight groups were answered on the review page: four were exported (270 sweeps, `--samples floats`) and four were left
+out. pyABF and Neo read every sample back. The answers were ours, made to test the page; the dataset's authors have not confirmed them.
+The other ten files gave the same ABF files, byte for byte, as before this was added.
 
 Not tried: Clampfit, or any reader but those two. Not done: PatchMaster `.dat` files from NWB, and the export in the page.
 

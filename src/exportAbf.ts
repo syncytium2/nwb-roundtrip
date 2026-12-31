@@ -17,10 +17,14 @@ export interface ExportChoices {
   links?: "by-name" | "none";
 }
 
+export type SampleChange = Record<string, { integers: number; floats: number }>;
+
 export interface ExportQuestion {
-  flag: "sample-format" | "short-sweeps" | "implausible-unit" | "linked-by-name-only";
+  flag: "sample-format" | "short-sweeps" | "implausible-unit" | "linked-by-name-only" | "unlabeled-series";
   says: string;
   options: string[];
+  /** For the sample format: the largest change each choice makes, by unit; null while a unit is open. */
+  change?: SampleChange | null;
 }
 
 export interface ExportedAbf {
@@ -30,12 +34,34 @@ export interface ExportedAbf {
   about: Record<string, unknown>;
 }
 
-const UNITS: Record<string, number> = { V: 1, mV: 1e-3, uV: 1e-6, A: 1, mA: 1e-3, uA: 1e-6, nA: 1e-9, pA: 1e-12 };
+export const UNITS: Record<string, number> = { V: 1, mV: 1e-3, uV: 1e-6, A: 1, mA: 1e-3, uA: 1e-6, nA: 1e-9, pA: 1e-12 };
 const abfUnit = (s: NwbSeries) => (s.unit === "volts" ? "mV" : "pA");
 const unitKey = (s: NwbSeries) => `${s.role} ${s.unit} x${s.conversion}`;
 /** An example for the question, never used unless the person gives it: the unit that makes the largest number an ordinary one. */
 const likely = (s: NwbSeries, most: number) => (s.unit === "volts" ? (most >= 1 ? "mV" : "V") : most >= 1 ? "pA" : most >= 1e-3 ? "nA" : "A");
-const say = (x: number) => String(+x.toPrecision(2));
+export const say = (x: number) => String(+x.toPrecision(2));
+
+export function sampleQuestion(change: SampleChange | null): ExportQuestion {
+  const of = (k: "integers" | "floats") => change === null ? "given once the unit is settled" : Object.entries(change).map(([u, c]) => `${say(c[k])} ${u}`).join(" and ");
+  return {
+    flag: "sample-format", change,
+    says: "The samples are not on a 16-bit grid, so 16-bit integers would round them.",
+    options: [
+      `--samples integers: every program that reads ABF opens them; the largest change is ${of("integers")}`,
+      `--samples floats: 32-bit floats; the largest change is ${of("floats")}. They go in an ABF 2 file; pyABF and Neo read it, and a program written for integers or for ABF 1 may not`,
+    ],
+  };
+}
+
+/** A part of the NWB file exported on its own: the series of one unlabeled group, which a person has said what they are. */
+export interface ExportPart {
+  /** Goes in the ABF's file name. */
+  name: string;
+  /** False when the person did not say which clamp: the channel is then "V 0", not "Vm 0". */
+  clampKnown: boolean;
+  /** Added to the JSON file beside each ABF. */
+  about: Record<string, unknown>;
+}
 
 /** The same samples with a change of scale, worked out one at a time: a recording is not held twice. */
 interface Part { series: NwbSeries; length: number; factor: number; offset: number }
@@ -69,7 +95,7 @@ function largest(d: ArrayLike<number>): number {
   return m;
 }
 
-export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string }, choices: ExportChoices, tool: { name: string; version: string }): { questions: ExportQuestion[] } | { files: ExportedAbf[]; leftOut: string[] } {
+export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string }, choices: ExportChoices, tool: { name: string; version: string }, only?: ExportPart): { questions: ExportQuestion[] } | { files: ExportedAbf[]; leftOut: string[] } {
   const questions: ExportQuestion[] = [];
   const leftOut = [...nwb.leftOut];
   const ok = nwb.series.filter((s) => {
@@ -177,7 +203,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
   for (const s of kept) { const last = runs[runs.length - 1]; if (last && last[0].key === s.key) last.push(s); else runs.push([s]); }
 
   // the samples: on a 16-bit grid, or the person's choice; and the largest change each choice makes
-  const change: Record<string, { integers: number; floats: number }> = {};
+  const change: SampleChange = {};
   let rounds = false;
   const made = runs.map((run) => {
     const dacs: OutDac[] = [], commands: number[] = [], recordedCommands: number[] = [];
@@ -193,7 +219,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
       if (dac) { dacs.push(dac); commands.push(i); } else recordedCommands.push(i);
     });
     const columns = [
-      ...run[0].responses.map((r, i) => ({ name: `${r.unit === "volts" ? "Vm" : "Im"} ${i}`, unit: abfUnit(r), parts: run.map((x) => part(x.responses[i], x.length)) })),
+      ...run[0].responses.map((r, i) => ({ name: `${r.unit === "volts" ? "V" : "I"}${only?.clampKnown === false ? "" : "m"} ${i}`, unit: abfUnit(r), parts: run.map((x) => part(x.responses[i], x.length)) })),
       ...recordedCommands.map((i) => ({ name: `Cmd ${i}`, unit: abfUnit(run[0].stimuli[i]!), parts: run.map((x) => part(x.stimuli[i]!, x.length)) })),
     ];
     const channels = columns.map((c) => {
@@ -216,17 +242,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
     });
     return { run, channels, dacs, commands };
   });
-  if (rounds && choices.samples === undefined) {
-    const of = (k: "integers" | "floats") => unitsOpen.length ? "given once the unit is settled" : Object.entries(change).map(([u, c]) => `${say(c[k])} ${u}`).join(" and ");
-    questions.push({
-      flag: "sample-format",
-      says: "The samples are not on a 16-bit grid, so 16-bit integers would round them.",
-      options: [
-        `--samples integers: every program that reads ABF opens them; the largest change is ${of("integers")}`,
-        `--samples floats: 32-bit floats; the largest change is ${of("floats")}. They go in an ABF 2 file; pyABF and Neo read it, and a program written for integers or for ABF 1 may not`,
-      ],
-    });
-  }
+  if (rounds && choices.samples === undefined) questions.push(sampleQuestion(unitsOpen.length ? null : change));
   if (questions.length) return { questions };
 
   // asked for only when integers would round, and done whenever the person says it
@@ -241,7 +257,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
     const when = new Date(clock.wall + (t0 ?? 0) * 1000);
     const p2 = (n: number) => String(n).padStart(2, "0");
     const protocol = run[0].protocol;
-    const name = `${stem}_${String(k + 1).padStart(digits, "0")}${protocol ? "_" + protocol.replace(/[^A-Za-z0-9.-]+/g, "_").slice(0, 40) : ""}.abf`;
+    const name = `${stem}_${only ? only.name + "_" : ""}${String(k + 1).padStart(digits, "0")}${protocol ? "_" + protocol.replace(/[^A-Za-z0-9.-]+/g, "_").slice(0, 40) : ""}.abf`;
     const out: OutAbf = {
       float, rate: run[0].rate, channels: channels.map((c) => c.channel), dacs,
       experiment: run[0].responses.every((r) => r.type === "VoltageClampSeries") ? 0 : run[0].responses.every((r) => r.type === "CurrentClampSeries" || r.type === "IZeroClampSeries") ? 1 : 2,
@@ -249,7 +265,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
       ms: ((when.getUTCHours() * 60 + when.getUTCMinutes()) * 60 + when.getUTCSeconds()) * 1000 + when.getUTCMilliseconds(),
       creator: tool.name, creatorVersion: tool.version, protocol,
       comment: `Made from NWB by ${tool.name}; NOT an original. From ${from.name}`,
-      guid: Uint8Array.from(sha256(new TextEncoder().encode(`${from.sha256} ${k} ${float}`)).slice(0, 32).match(/../g)!, (h) => parseInt(h, 16)),
+      guid: Uint8Array.from(sha256(new TextEncoder().encode(`${from.sha256} ${k} ${float}${only ? ` ${only.name}` : ""}`)).slice(0, 32).match(/../g)!, (h) => parseInt(h, 16)),
       sweeps: run.map((s, i) => ({
         start: real ? s.start! - t0! : i * seconds,
         data: channels.map((c) => {
@@ -276,6 +292,7 @@ export function exportAbf(nwb: NwbIcephys, from: { name: string; sha256: string 
         commandsInEpochTable: dacs.map((d, i) => ({ output: d.name, unit: d.unit, drives: channels[commands[i]].name, series: run.map((s) => s.stimuli[commands[i]]!.path) })),
         notInTheAbf: ["the subject", "electrode and amplifier details", "NWB's tables of sweeps and conditions", "the time zone (see startOfFile)"],
         seriesLeftOut: leftOut,
+        ...only?.about,
       },
     };
   });

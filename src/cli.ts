@@ -21,7 +21,9 @@ import { residualRanges } from "./byteMap.ts";
 import { OFFSET, START, acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
 import { canPair, layoutOf, type Pair } from "./pairing.ts";
 import { companionsBeside } from "./companions.ts";
-import { exportAbf, type ExportChoices } from "./exportAbf.ts";
+import type { ExportChoices } from "./exportAbf.ts";
+import { REVIEW_MARK, reviewPage } from "./reviewPage.ts";
+import { exportAll, readAnswers, type Answer, type UnlabeledGroup } from "./unlabeled.ts";
 import { readIcephys } from "./nwbRead.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
 
@@ -48,6 +50,8 @@ const USAGE = `usage:
       ABF files made from any NWB file, for programs that read ABF. They are new files, not originals, and say so.
       It asks only what the file leaves open: [--samples integers|floats] [--short-sweeps keep|leave-out]
       [--stored-unit "KEY=mV" ... | --units-as-stated] [--link-by-name | --no-link]
+      Series that may be recordings and are not labeled are drawn on a review page, where you say what each is:
+      [--answers ANSWERS.json ... | --unlabeled leave-out]
   ${TOOL} describe FILE...
   ${TOOL} verify FILE... [--report REPORT.md]
   ${TOOL} --version
@@ -83,6 +87,9 @@ for (let c = flag("--cell-id"); c !== undefined; c = flag("--cell-id")) cellIdAr
 const lone = (name: string) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
 const samples = flag("--samples"), shortSweeps = flag("--short-sweeps");
 const unitsAsStated = lone("--units-as-stated"), linkByName = lone("--link-by-name"), noLink = lone("--no-link");
+const unlabeled = flag("--unlabeled");
+const answerFiles: string[] = [];
+for (let a = flag("--answers"); a !== undefined; a = flag("--answers")) answerFiles.push(a);
 const storedUnits: string[] = [];
 for (let u = flag("--stored-unit"); u !== undefined; u = flag("--stored-unit")) storedUnits.push(u);
 const [command, ...files] = args;
@@ -125,22 +132,42 @@ if (command === "export") {
   if (unitsAsStated && storedUnits.length) fail("give --stored-unit or --units-as-stated, not both");
   if (linkByName && noLink) fail("give --link-by-name or --no-link, not both");
   if (storedUnits.some((u) => !/^.+=\w+$/.test(u))) fail('--stored-unit wants "KEY=mV", the key as the question gives it');
+  if (unlabeled !== undefined && unlabeled !== "leave-out") fail(`--unlabeled is leave-out, not "${unlabeled}"; to export them, say what they are with --answers`);
+  const answered = new Map<string, Map<string, Answer>>();
+  for (const a of answerFiles) {
+    try {
+      const { sha256: of, answers } = readAnswers(readFileSync(a, "utf8"));
+      if (answered.has(of)) throw new Error("another file of answers is for the same NWB file");
+      answered.set(of, answers);
+    } catch (e) { fail(`--answers ${a}: ${(e as Error).message}`); }
+  }
   const choices: ExportChoices = {
     ...(samples ? { samples: samples as "integers" | "floats" } : {}), ...(shortSweeps ? { shortSweeps: shortSweeps as "keep" | "leave-out" } : {}),
     ...(unitsAsStated ? { units: "as-stated" as const } : storedUnits.length ? { units: Object.fromEntries(storedUnits.map((u) => [u.slice(0, u.lastIndexOf("=")), u.slice(u.lastIndexOf("=") + 1)])) } : {}),
     ...(linkByName ? { links: "by-name" as const } : noLink ? { links: "none" as const } : {}),
   };
   // as with convert: every file is looked at before anything is written, and an open question in any stops them all
+  const used = new Set<string>();
+  // the graphs a person answers from: a page beside where the ABF files will go, replaced only when this tool wrote it
+  const draw = (file: string, hash: string, groups: UnlabeledGroup[]): string => {
+    const to = join(outDir ?? dirname(file), `${basename(file).replace(/\.nwb$/i, "")}-review.html`);
+    if (existsSync(to) && !readFileSync(to, "utf8").includes(REVIEW_MARK)) throw new Error(`${to} exists and is not a review page of this tool; it is not replaced`);
+    if (outDir !== undefined) mkdirSync(outDir, { recursive: true });
+    writeFileSync(to, reviewPage(groups, { file: basename(file), sha256: hash }, { name: TOOL, version: VERSION }));
+    return to;
+  };
   const look = async (file: string) => {
     const nwb = await readIcephys(file);
     try {
-      return { holdsOriginal: nwb.holdsOriginal, ...exportAbf(nwb, { name: basename(file), sha256: sha256(new Uint8Array(readFileSync(file))) }, choices, { name: TOOL, version: VERSION }) };
+      const hash = sha256(new Uint8Array(readFileSync(file)));
+      used.add(hash);
+      return { hash, holdsOriginal: nwb.holdsOriginal, ...exportAll(nwb, { name: basename(file), sha256: hash }, choices, answered.get(hash) ?? new Map(), unlabeled === "leave-out", { name: TOOL, version: VERSION }) };
     } catch (e) {
       if (nwb.holdsOriginal) (e as Error).message += `\n  this NWB file holds its original recording: "${TOOL} restore ${file}" gives that back, byte for byte`;
       throw e;
     }
   };
-  let open = 0, failed = 0;
+  let open = 0, failed = 0, drawn = 0;
   for (const file of files) {
     try {
       const r = await look(file);
@@ -148,6 +175,7 @@ if (command === "export") {
         open++;
         console.error(`${file}`);
         for (const q of r.questions) console.error(`  FLAG    ${q.flag}: ${q.says}\n${q.options.map((o) => `      - ${o}`).join("\n")}`);
+        if (r.groups.length) { console.error(`  GRAPHS  ${resolve(draw(file, r.hash, r.groups))}\n      open it in a browser; it shows the recording, and sends nothing anywhere`); drawn++; }
         continue;
       }
       const dir = outDir ?? dirname(file);
@@ -157,8 +185,9 @@ if (command === "export") {
       console.error(`${file}\n  cannot be exported: ${(e as Error).message}`);
     }
   }
+  for (const [i, of] of [...answered.keys()].entries()) if (!used.has(of) && !failed) { failed++; console.error(`${answerFiles[i]}\n  these answers are for another NWB file (SHA-256 ${of})`); }
   if (open || failed) {
-    console.error(`${TOOL} ${VERSION}: nothing was written.${open ? ` ${open} of ${files.length} file(s) need your choice first; the options are above.` : ""}`);
+    console.error(`${TOOL} ${VERSION}: no ABF was written${drawn ? "; only the review page was" : ""}.${open ? ` ${open} of ${files.length} file(s) need your choice first; the options are above.` : ""}`);
     process.exit(2);
   }
   const dir = (file: string) => outDir ?? dirname(file);

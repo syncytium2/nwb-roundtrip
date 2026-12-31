@@ -12,3 +12,4 @@
 - [The page is served at nwb-roundtrip.tonydefazio.com by the estate's deploy method, not by GitHub Pages](2026-12-18-07c1-the-page-is-served-at-nwb-roundtrip-tonydefazio-com-by-the-e.md) — Accepted, 2026-12-18
 - [The page runs the converter itself, on the visitor's computer, and shows a recording, its NWB file and the file converted back](2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md) — Accepted, 2026-12-19
 - [An NWB file is exported to ABF for programs that read ABF, as a new file that is not the original and says so](2026-12-19-6ba4-an-nwb-file-is-exported-to-abf-for-programs-that-read-abf-as.md) — Accepted, 2026-12-19
+- [Unlabeled series are drawn for a person, who says what they are before they are exported](2026-12-31-8a1f-unlabeled-series-are-drawn-for-a-person-who-says-what-they-a.md) — Proposed, 2026-12-31

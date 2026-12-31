@@ -22,7 +22,7 @@ const one = (over: Partial<NwbSeries> & { name: string; data: Samples }): NwbSer
   path: `/${over.role === "stimulus" ? "stimulus/presentation" : "acquisition"}/${over.name}`, role: "response", type: "CurrentClampSeries",
   unit: over.role === "stimulus" ? "amperes" : "volts", conversion: over.role === "stimulus" ? 1e-12 : 1e-3, offset: 0, rate: RATE, start: null, sweep: null, electrode: "/e0", protocol: "", ...over,
 });
-const file = (series: NwbSeries[]): NwbIcephys => ({ reference: "2024-03-05T23:59:58.500-05:00", identifier: "x", holdsOriginal: false, series, leftOut: [] });
+const file = (series: NwbSeries[]): NwbIcephys => ({ reference: "2024-03-05T23:59:58.500-05:00", identifier: "x", holdsOriginal: false, series, unlabeled: [], leftOut: [] });
 const asked = (series: NwbSeries[], c: ExportChoices = {}) => { const r = exportAbf(file(series), from, c, tool); return "questions" in r ? r.questions.map((q) => q.flag) : []; };
 const made = (series: NwbSeries[], c: ExportChoices = {}) => { const r = exportAbf(file(series), from, c, tool); if ("questions" in r) throw new Error(r.questions.map((q) => q.says).join()); return r; };
 const samples = (x: ExportedAbf, a: AbfLayout, sweep: number, channel: number) => {

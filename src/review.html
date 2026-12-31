@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="nwb-roundtrip-review-page">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>What are these recordings?</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f9f9f7; --card: #fcfcfb; --ink: #0b0b0b; --soft: #52514e; --rule: #dddcd7; --grid: #e6e5e0; --others: #8a8983; --one: #2a78d6; --warn: #a33a00; --done: #006300; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d0d0d; --card: #1a1a19; --ink: #fff; --soft: #c3c2b7; --rule: #383835; --grid: #2c2c2a; --others: #8a8983; --one: #3987e5; --warn: #ffb08a; --done: #5fd35f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 110px; }
+  h1 { font-size: 24px; margin: 0 0 6px; } h2 { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+  p { margin: 4px 0; } .soft { color: var(--soft); }
+  section { background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; margin-top: 18px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 22px; margin-top: 10px; }
+  canvas { display: block; width: 100%; height: 290px; }
+  .read { min-height: 1.5em; font-variant-numeric: tabular-nums; }
+  label { display: block; margin: 0 0 10px; font-size: 13px; color: var(--soft); }
+  select, input[type=number] { display: block; width: 100%; margin-top: 3px; padding: 6px 8px; font: inherit; font-size: 15px; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; }
+  input[type=range] { width: 100%; accent-color: var(--one); }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); cursor: pointer; }
+  button.main { background: #256abf; border-color: #256abf; color: #fff; } button:disabled { opacity: .5; cursor: default; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+  .warn { color: var(--warn); } .done { color: var(--done); font-weight: 600; }
+  footer { position: fixed; inset: auto 0 0 0; background: var(--card); border-top: 1px solid var(--rule); padding: 12px 20px; }
+  footer div { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } canvas { height: 230px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>What are these recordings?</h1>
+  <p id="intro"></p>
+  <p class="soft">Each graph shows every sweep of a group, with one drawn in blue. The axes are in the units chosen beside it, so a wrong choice shows. The choices already filled in are only a proposal from the size of the numbers: nothing is used until you confirm it.</p>
+  <div id="groups"></div>
+</main>
+<footer><div><span id="count" role="status"></span><button id="save" class="main" disabled>Save answers</button><span id="next" class="soft"></span></div></footer>
+<script>
+(function () {
+  "use strict";
+  var F = /*FACTS*/null;
+  var answers = F.groups.map(function () { return null; });
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function num(v) { return v === 0 ? "0" : String(Number(v.toPrecision(4))).replace("-", "\u2212"); }
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function step(span, n) { var raw = span / n, m = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 5, 10].map(function (k) { return k * m; }).filter(function (s) { return s >= raw * 0.999; })[0]; }
+  function several(n, what) { return n + " " + what + (n === 1 ? "" : "s"); }
+
+  document.getElementById("intro").textContent = F.nwb.file + " holds " + several(F.groups.reduce(function (n, g) { return n + g.names.length; }, 0), "series").replace(/seriess$/, "series") +
+    " that may be recordings from a cell, but does not say what they are. Look at each graph, then confirm it, correct it, or leave it out.";
+
+  function count() {
+    var n = answers.filter(Boolean).length;
+    document.getElementById("count").textContent = n + " of " + F.groups.length + " answered";
+    document.getElementById("save").disabled = n < F.groups.length;
+  }
+
+  F.groups.forEach(function (g, at) {
+    var raw = atob(g.lohi), b = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
+    var lohi = new Float32Array(b.buffer), sweeps = g.names.length, pick = 0, over = null;
+
+    var s = el("section"), h = el("h2", "", g.key); h.id = "g" + at; s.setAttribute("aria-labelledby", h.id);
+    s.appendChild(h);
+    if (g.says) s.appendChild(el("p", "soft", g.says));
+    s.appendChild(el("p", "soft", "In the file: " + several(sweeps, "sweep") + ", " + several(g.samples, "sample") + " each, unit \u201c" + g.unit + "\u201d, " + num(g.rate) + " samples per second."));
+    if (g.sameAs) s.appendChild(el("p", "", "The same samples as \u201c" + g.sameAs.key + "\u201d, times " + num(g.sameAs.times) + ". You may want only one of the two."));
+    var cols = el("div", "cols"), left = el("div"), form = el("div"), canvas = el("canvas"), read = el("p", "read soft");
+    canvas.setAttribute("role", "img");
+    left.appendChild(canvas); left.appendChild(read);
+    if (sweeps > 1) {
+      var slide = el("input"), lab = el("label", "", "Sweep drawn in blue");
+      slide.type = "range"; slide.min = 0; slide.max = sweeps - 1; slide.value = 0;
+      slide.addEventListener("input", function () { pick = Number(slide.value); draw(); });
+      lab.appendChild(slide); left.appendChild(lab);
+    }
+    function choice(title, options, now) {
+      var l = el("label", "", title), c = el("select");
+      options.forEach(function (o) { var e = el("option", "", o[1]); e.value = o[0]; c.appendChild(e); });
+      c.value = now || ""; l.appendChild(c); form.appendChild(l);
+      return c;
+    }
+    var p = g.proposal;
+    form.appendChild(el("p", "", p.unit ? "Proposed: " + p.recording.replace("-", " ") + " in " + p.unit + "." : "Proposed: nothing. The numbers fit no unit in particular."));
+    var unit = choice("The numbers are in", [["", "Choose a unit"]].concat(Object.keys(F.units).map(function (u) { return [u, u]; })), p.unit);
+    var rec = choice("The recording is", [["", "Choose"], ["current-clamp", "Current clamp"], ["voltage-clamp", "Voltage clamp"], ["not-known", "Something else, or not known"]], p.recording);
+    var rl = el("label", "", "Samples per second"), rate = el("input"); rate.type = "number"; rate.min = "0"; rate.step = "any"; rate.value = p.samplesPerSecond; rl.appendChild(rate); form.appendChild(rl);
+    if (Math.abs(p.samplesPerSecond / g.rate - 1) > 1e-6) form.appendChild(el("p", "warn", "The file says " + num(g.rate) + ", which would make each sweep " + num(g.samples / g.rate) + " s long. The proposal is 1,000 times that."));
+    var means = el("p", "soft"), warn = el("p", "warn"), buttons = el("div", "buttons"), yes = el("button", "main", "Confirm"), no = el("button", "", "Leave out"), state = el("p");
+    state.setAttribute("role", "status");
+    buttons.appendChild(yes); buttons.appendChild(no);
+    [means, warn, buttons, state].forEach(function (e) { form.appendChild(e); });
+    cols.appendChild(left); cols.appendChild(form); s.appendChild(cols);
+    document.getElementById("groups").appendChild(s);
+
+    function scale() {
+      var u = unit.value, shown = !u ? "as stored" : /V$/.test(u) ? "mV" : "pA";
+      return { u: shown, k: u ? F.units[u] / F.units[shown] : 1, r: Number(rate.value) > 0 ? Number(rate.value) : null };
+    }
+    function answer(a) {
+      answers[at] = a;
+      state.className = a ? "done" : ""; state.textContent = a === "leave-out" ? "\u2713 Left out" : a ? "\u2713 Confirmed" : "";
+      count();
+    }
+    function ready() { return unit.value && rec.value && Number(rate.value) > 0; }
+    function changed() {
+      answer(null);
+      var c = scale();
+      yes.disabled = !ready();
+      means.textContent = unit.value && c.r ? "So the values run from " + num(g.low * c.k) + " to " + num(g.high * c.k) + " " + c.u + ", and a sweep lasts " + (g.samples / c.r < 2 ? num(1000 * g.samples / c.r) + " ms." : num(g.samples / c.r) + " s.") : "";
+      var most = unit.value ? Math.max(Math.abs(g.low), Math.abs(g.high)) * F.units[unit.value] : 0, v = /V$/.test(unit.value), w = [];
+      if (most && (v ? most > 2 || most < 1e-5 : most > 1e-6 || most < 1e-14)) w.push("A cell does not give values of this size in this unit.");
+      if (unit.value && (v && rec.value === "voltage-clamp" || !v && rec.value === "current-clamp")) w.push("In " + rec.value.replace("-", " ") + " the recording is usually the " + (v ? "current" : "voltage") + ", so this may be the command.");
+      warn.textContent = w.join(" ");
+      draw();
+    }
+    function draw() {
+      var W = canvas.clientWidth, H = canvas.clientHeight, d = window.devicePixelRatio || 1, c = scale();
+      if (!W) return;
+      canvas.width = W * d; canvas.height = H * d;
+      var x = canvas.getContext("2d"), L = 66, R = 12, T = 26, B = 40, lo = g.low * c.k, hi = g.high * c.k, pad = (hi - lo || Math.abs(hi) || 1) * 0.04;
+      lo -= pad; hi += pad;
+      x.scale(d, d); x.font = "12px system-ui, sans-serif";
+      var Y = function (v) { return T + (H - T - B) * (hi - v) / (hi - lo); }, X = function (i) { return L + (W - L - R) * i / Math.max(1, g.columns - 1); };
+      var seconds = c.r ? g.samples / c.r : g.samples, tk = c.r ? (seconds < 2 ? 1000 : 1) : 1, tu = c.r ? (seconds < 2 ? "Time (ms)" : "Time (s)") : "Sample", end = seconds * tk;
+      x.strokeStyle = css("--grid"); x.fillStyle = css("--soft"); x.lineWidth = 1;
+      var q = step(hi - lo, 5), t, v;
+      x.textAlign = "right"; x.textBaseline = "middle";
+      for (v = Math.ceil(lo / q) * q; v <= hi; v += q) { x.beginPath(); x.moveTo(L, Y(v)); x.lineTo(W - R, Y(v)); x.stroke(); x.fillText(num(Math.abs(v) < q / 1e6 ? 0 : v), L - 8, Y(v)); }
+      x.textAlign = "center"; x.textBaseline = "alphabetic"; q = step(end, 6);
+      for (t = 0; t <= end * 1.0001; t += q) x.fillText(num(t), L + (W - L - R) * t / end, H - B + 18);
+      x.fillText(tu, L + (W - L - R) / 2, H - 5);
+      x.textAlign = "left"; x.fillText(unit.value ? (/V$/.test(unit.value) ? "Voltage" : "Current") + " (" + c.u + ")" : "Value as stored, no unit chosen", 4, 13);
+      function sweep(k) {
+        x.beginPath();
+        for (var i = 0, up = false; i < g.columns; i++) {
+          var a = lohi[(k * g.columns + i) * 2] * c.k, z = lohi[(k * g.columns + i) * 2 + 1] * c.k;
+          if (!(a <= z)) { up = false; continue; }
+          if (up) x.lineTo(X(i), Y(a)); else x.moveTo(X(i), Y(a));
+          x.lineTo(X(i), Y(z)); up = true;
+        }
+        x.stroke();
+      }
+      x.strokeStyle = css("--others"); x.globalAlpha = Math.max(0.12, Math.min(0.6, 12 / sweeps));
+      for (var k = 0; k < sweeps; k++) if (k !== pick) sweep(k);
+      x.globalAlpha = 1; x.strokeStyle = css("--one"); x.lineWidth = 1.5; sweep(pick);
+      var said = "Blue: " + g.names[pick];
+      if (over !== null) {
+        var lx = lohi[(pick * g.columns + over) * 2] * c.k, hx = lohi[(pick * g.columns + over) * 2 + 1] * c.k;
+        x.strokeStyle = css("--soft"); x.lineWidth = 1; x.beginPath(); x.moveTo(X(over), T); x.lineTo(X(over), H - B); x.stroke();
+        said += ". At " + num(end * over / Math.max(1, g.columns - 1)) + (c.r ? (tk === 1 ? " s" : " ms") : " samples") + ": " + (num(lx) === num(hx) ? num(lx) : num(lx) + " to " + num(hx)) + (unit.value ? " " + c.u : "");
+      }
+      read.textContent = said;
+      canvas.setAttribute("aria-label", several(sweeps, "sweep") + " of " + g.key + ", from " + num(g.low * c.k) + " to " + num(g.high * c.k) + (unit.value ? " " + c.u : " as stored"));
+    }
+    canvas.addEventListener("pointermove", function (e) { var r = canvas.getBoundingClientRect(), f = (e.clientX - r.left - 66) / (r.width - 78); over = f < 0 || f > 1 ? null : Math.round(f * (g.columns - 1)); draw(); });
+    canvas.addEventListener("pointerleave", function () { over = null; draw(); });
+    [unit, rec, rate].forEach(function (e) { e.addEventListener("input", changed); });
+    yes.addEventListener("click", function () { if (ready()) answer({ unit: unit.value, recording: rec.value, samplesPerSecond: Number(rate.value) }); });
+    no.addEventListener("click", function () { answer("leave-out"); });
+    window.addEventListener("resize", draw);
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+    changed();
+  });
+  count();
+
+  document.getElementById("save").addEventListener("click", function () {
+    var name = F.nwb.file.replace(/\.nwb$/i, "") + "-answers.json";
+    var text = JSON.stringify({ what: "What a person says the unlabeled series of this NWB file are, having seen each as a graph.", madeBy: F.madeBy, nwb: F.nwb, groups: F.groups.map(function (g, i) { return { group: g.key, answer: answers[i] }; }) }, null, 2) + "\n";
+    var a = el("a"), url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    document.getElementById("next").textContent = "Saved as " + name + ". Run the same export again with --answers and the path of that file.";
+  });
+})();
+</script>
+</body>
+</html>

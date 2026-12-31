@@ -55,7 +55,8 @@ node src/cli.ts export 001281.nwb --out-dir out-001281 --stored-unit "response v
 node src/cli.ts export 001545.nwb --out-dir out-001545 --stored-unit "stimulus amperes x1=pA"
 node src/cli.ts export 001750.nwb --out-dir out-001750 --samples integers
 node src/cli.ts export 001789.nwb --out-dir out-001789 --link-by-name
-node src/cli.ts export 002134.nwb --out-dir out-002134
+node src/cli.ts export 002134.nwb --out-dir out-002134     # writes 002134-review.html and stops
+node src/cli.ts export 002134.nwb --out-dir out-002134 --answers 002134-answers.json --samples floats
 ```
 
 What each option answers: `--stored-unit` says what the stored numbers are in, when the unit the file states cannot be
@@ -73,5 +74,10 @@ Give it every ABF made from the file: it counts the NWB file's patch-clamp serie
 said to be left out. It prints how many sweep starts it could compare and the largest change to a sample.
 
 What came back: all ten agree. 000008, 000934 and 001750 were run again with `--samples floats`: each agrees, and no sample changes by more than one part in a
-million. 002134 is refused: it holds no patch-clamp
-series.
+million.
+
+002134 was refused by 0.7.1 with the words "it holds no patch-clamp series". That was true of its labels and not of its recordings. It holds 540 sweeps in
+`acquisition`, from eight AxoGraph files, as plain `TimeSeries` with the unit "unknown", and one average in `processing`, which is not
+asked about. On 2026-12-31 the groups were answered on the review page: `file_1` and `file_2` as current clamp in V at 50,000 samples per second, `file_6` as voltage clamp in A at
+50,000, `file_8` as voltage clamp in A at 25,000, the rest left out. The 270 sweeps exported agree. The unit, the clamp and the rate are our reading of the graphs, and
+`export_check.py` cannot check them; the authors have not confirmed them.

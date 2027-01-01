@@ -140,7 +140,7 @@ where an output is set to stay at its last level, a setting Neo does not read.
 PatchMaster stores the smallest and largest value of each trace. `tools/scale_check.py` reads the samples and the scale from the
 NWB file, and those limits from the original with a reader of its own. Over the 30 public files: 6,707 of 6,796 traces agree, 48
 have none stored, and 41 differ (all 38 of `Evoked_APs.dat`, and 3 of `Nov2317A.dat`, where the largest sample is 0 and the value
-stored is a few steps below). We do not know why. In 2,382 of those that agree, subtracting the stored zero offset would break the
+stored is a few steps below). In `Evoked_APs.dat` the differences are large: up to 64 mV. We do not know why. In 2,382 of those that agree, subtracting the stored zero offset would break the
 agreement, which supports leaving it alone. This is PatchMaster's own number, found where HEKA's notes say it is. It is not
 another reader: none has been compared.
 
@@ -231,7 +231,8 @@ Where the original stores a value behind one of these, the NWB file keeps it as 
 - Files over about 2 GB.
 - Big-endian and interleaved PatchMaster files: tested on made-up bytes only.
 - A rebuild by a person outside the project.
-- A comparison with files made by NeuroConv or x-to-nwb.
+- A comparison with files made by x-to-nwb. NeuroConv was run on the 83 public ABF files
+  ([what was found](neuroconv-comparison.md)).
 - A file that another NWB tool has rewritten (repacked, recompressed, or copied to another storage form): the rebuild
   works only while the sample datasets and `/general/original_file` are kept as written. The recorded SHA-256 shows
   when they were not.

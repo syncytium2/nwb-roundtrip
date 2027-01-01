@@ -106,7 +106,7 @@ const identical = async (page) => {
 };
 /** A link to a part of the page must not leave that part's heading behind the top bar. */
 const headingsClear = async (page) => {
-  for (const id of ["nih", "validation", "limits"]) {
+  for (const id of ["why", "works", "checked"]) {
     await page.locator(`a[href="#${id}"]`).first().click();
     const [top, bar] = await page.evaluate((x) => [document.getElementById(x).getBoundingClientRect().top, document.querySelector(".topbar").getBoundingClientRect().bottom], id);
     if (top < bar) throw new Error(`the link to #${id} puts its heading at ${Math.round(top)} px, behind the top bar (${Math.round(bar)} px)`);

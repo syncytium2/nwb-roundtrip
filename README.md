@@ -32,8 +32,8 @@ This tool takes the position that **nothing the acquisition program wrote may be
 for it yet.
 
 Other converters read the same formats. [x-to-nwb](https://github.com/byte-physics/x-to-nwb) reads PatchMaster and ABF and
-writes amplifier settings; [NeuroConv](https://neuroconv.readthedocs.io) reads ABF among many others. What this one adds is
-the original itself, rebuilt and compared.
+writes amplifier settings; [NeuroConv](https://neuroconv.readthedocs.io) reads ABF among many others
+([the same 83 files through it](docs/neuroconv-comparison.md)). What this one adds is the original itself, rebuilt and compared.
 
 ## What it is for: sharing recordings
 

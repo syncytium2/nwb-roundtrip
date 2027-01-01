@@ -56,6 +56,9 @@ cerebro's pages have it (dark first, the shared top bar, the same colors and typ
 `docs/validation.md` and the README when what is checked changes, and look at it in a browser, dark, light and at a
 phone's width.
 
+The page answers "why this instead of the NWB tools?" first, in plain words, and states what each rival does better. Its figure and its counts come from
+`tools/neuroconv_compare.py` (`docs/neuroconv-comparison.md`): rerun it, and change the date on the page, when NeuroConv changes.
+
 The page runs the converter itself (`docs/adr/2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md`):
 a recording, its NWB file and the file converted back, side by side, first the simulated fixture
 (`site/demo/simulated-gnrh.dat`, a copy of `fixtures/simulated-gnrh.dat`: a current-clamp step family of a GnRH neuron, simulated by

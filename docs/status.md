@@ -28,7 +28,7 @@ An NWB series' `conversion` is the scale PatchMaster stores with the trace.
 
 - **Compared with PatchMaster's own limits** (`tools/scale_check.py`). PatchMaster stores the smallest and largest value of each
   trace. Of the 6,796 traces in the 30 public files, 6,707 have those limits in the NWB file to one part in a thousand, 48 have
-  none stored, and 41 differ: all 38 of `Evoked_APs.dat` and 3 of `Nov2317A.dat`. We do not know why those differ.
+  none stored, and 41 differ: all 38 of `Evoked_APs.dat`, by up to 64 mV, and 3 of `Nov2317A.dat`. We do not know why those differ.
 - **Our own tests** put scales and samples of our choosing into the simulated recording (voltage clamp, current clamp, and 16-bit,
   32-bit integer and 32-bit float samples). They test the arithmetic, not what the scale means in a real recording.
 - **No other reader's numbers have been compared.** Public readers exist (pyHEKA and others) and have not been run.

@@ -20,7 +20,7 @@ The other channels have no stimulus here: 29 are in ABF 1 files, which that opti
 |---|---|
 | Files converted | 83 of 83 (149 channels) |
 | Samples of the channels in volts or amperes, against pyABF's | 140 of 140 agree |
-| Amplifier gain and filter, where Clampex recorded them (63 channels, 56 files) | not written |
+| Amplifier gain and filter, where an ABF 2 file records them (63 channels, 56 files) | not written |
 | The original file | not kept, and NeuroConv does not say it is |
 
 The stimulus it rebuilt, against pyABF's (they agree when no sample is more than 0.01 of the unit apart). The counts are of command
@@ -50,14 +50,17 @@ decide:
 - **User lists.** A Clampex user list replaces a step's level from sweep to sweep. Neither Neo nor pyABF applies it, so the two
   agree with each other and both are wrong. `171117_HFMixFRET.abf`, `19212027.abf` and `2020_03_02_0000.abf` recorded the command
   on a channel of its own, and it follows the list. In the second sweep of `171117_HFMixFRET.abf` the list says +180 mV, the
-  recorded command is +179 mV, and NeuroConv's stimulus is -80 mV. At most the two are 259 mV, 56 mV and 52 pA apart.
+  recorded command is +179 mV, and the stimulus NeuroConv rebuilds is -80 mV. Given the recorded channel instead
+  (`stimulus_channel_name`), NeuroConv writes the recorded command for all three (run 2027-01-01). At most the two are 259 mV, 56 mV and 52 pA apart.
 - **A ramp.** In `model_vc_ramp.abf` (a model cell in voltage clamp, protocol "Cm ramp") the recorded current jumps and then
   slopes for the whole ramp, as a capacitance and a resistance answer one; after a step it would settle and stay flat. The page draws it.
+
+One of the 20 ramps, `user-list-durations.abf`, also has a user list, which pyABF ignores; NeuroConv draws its ramp flat all the same.
 
 ## What nwb-roundtrip does with the same files
 
 Of the 45 outputs that used steps it drew 42, all of which agree with pyABF's, and left out the 3 that a user list varies. That
-they agree is less than it seems, because its rules for steps are pyABF's. The 2 outputs with no epoch switched on
+they agree is less than it seems, because its rules for steps are pyABF's. (Neo's own code agrees with 1,260 of this tool's 1,274 ABF 2 command sweeps: [validation](validation.md).) The 2 outputs with no epoch switched on
 (`14o08011_ic_pair.abf`, `sine sweep magnitude 20.abf`) it also left out. It drew none of the others. For those it writes the protocol's table and no trace
 ([the decision](adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md)). The low-pass filter goes in
 NWB's own field; the amplifier's gain is in the series' comments, not in a field of NWB's.
@@ -80,8 +83,10 @@ Read on 2027-01-01. Only the samples and stimuli of NeuroConv were run.
 - **[x-to-nwb](https://github.com/byte-physics/x-to-nwb) 0.2.2** ([December 2020](https://pypi.org/project/x-to-nwb/)). Its README says
   "Patchmaster version 2x90". For ABF it writes pyABF's command, so ramps, trains and stimulus files are drawn, and user lists are
   not applied; it takes a recorded command for ABF 1 only (`--stimulusChannelName`). For PatchMaster (`DatConverter.py`,
-  `hr_stimsetgenerator.py`, `hr_segments.py`) it stops on leak traces and averaged traces, makes no stimulus when more than one output
+  `hr_stimsetgenerator.py`, `hr_segments.py`) it draws steps, ramps, square waves and chirps; it stops on leak traces and averaged traces, makes no stimulus when more than one output
   is used, and draws a ramp from 0, where HEKA's manual has it start at the level before. It requires h5py below 3, whose last release, 2.10.0, has
   ready-made builds up to Python 3.8; that it will not install on a later Python is inferred, not tried. It writes no tables for repeats or conditions.
 - **[PatchView](https://github.com/ZeitgeberH/patchview)**: its README and `PVdat2NWB.py`.
+- **PatchMaster Next 1.6**: HEKA's 1.6.0 release notes (December 15, 2025) say that the format changed and that converting an older
+  file keeps a backup of it.
 - **DANDI's upload program** leaves out files it does not recognize, outside BIDS datasets, unless given `--allow-any-path`.

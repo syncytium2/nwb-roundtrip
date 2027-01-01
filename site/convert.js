@@ -163,6 +163,14 @@ function acceptedAsIs(plan) {
   }
   return said;
 }
+function undrawn(plan) {
+  return acceptedAsIs(plan).filter((t) => t.includes("no command waveform") && !/waveform is off|no epoch that is on/.test(t)).length;
+}
+function cutShort(plan) {
+  const said = [plan.summary, ...plan.remarks ?? []].join(" ");
+  const m = /header counts (\d+) samples and the file holds (\d+)/.exec(said);
+  return m ? { held: Number(m[2]), counted: Number(m[1]) } : said.includes("cut short after its samples") ? { held: 1, counted: 1 } : null;
+}
 var OFFSET = /^[+-]\d\d:\d\d$/;
 var START = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/;
 function isTimeZone(zone) {
@@ -32511,10 +32519,10 @@ function clock(date, ms) {
 function sweepsOf(b, v, L, nch, raw, flags) {
   const { dataStart, dataSamples, bytesPerSample } = L;
   const available = Math.min(dataSamples, Math.max(0, Math.floor((b.byteLength - dataStart) / bytesPerSample)));
-  const cutShort = available < dataSamples;
+  const cutShort2 = available < dataSamples;
   const fixed = (raw.mode === 5 || raw.mode === 2 || raw.mode === 4) && raw.perEpisode > 0 && raw.perEpisode % nch === 0;
   const statedSweep = fixed ? raw.perEpisode / nch : null;
-  if (cutShort) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
+  if (cutShort2) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
   const tick = (raw.synchUnitUs > 0 ? raw.synchUnitUs : raw.sampleIntervalUs) / 1e6;
   if (raw.synchCount > 0 && raw.synchStart + raw.synchCount * 8 <= b.byteLength) {
     const sweeps = [];
@@ -32534,7 +32542,7 @@ function sweepsOf(b, v, L, nch, raw, flags) {
     return { sweeps, sweepSource: "synch array", statedSweep };
   }
   const lostSynch = raw.synchCount > 0;
-  if (fixed && available >= raw.perEpisode && (available % raw.perEpisode === 0 || cutShort && dataSamples % raw.perEpisode === 0)) {
+  if (fixed && available >= raw.perEpisode && (available % raw.perEpisode === 0 || cutShort2 && dataSamples % raw.perEpisode === 0)) {
     const n = Math.floor(available / raw.perEpisode), over = available - n * raw.perEpisode;
     if (over > 0) flags.push(`The last ${over} samples are part of a sweep the file does not hold whole; they are kept verbatim and are in no series.`);
     if (n !== raw.episodes) flags.push(`The header says ${raw.episodes} sweeps; the data hold ${n} of the stated length.`);
@@ -33651,6 +33659,9 @@ async function handle(req, say) {
         annotations: (plan.annotations ?? []).reduce((n, x) => n + x.times.length, 0),
         amplifierSettings: plan.series.filter((s) => (s.settings?.length ?? 0) > 0 || s.extra).length,
         acceptedAsIs: fact.acceptedAsIs,
+        undrawn: undrawn(plan),
+        cutShort: cutShort(plan),
+        patchMaster: plan.format.startsWith("patchmaster"),
         companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
         notTaken: req.files.filter((f) => f !== main && !beside.companions.some((c) => c.name === f.name)).map((f) => f.name),
         strip: stripOf(bytes.byteLength, segments),

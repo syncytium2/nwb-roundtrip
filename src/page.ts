@@ -7,7 +7,7 @@
 // for the three panels is read from the three files themselves: the original, the NWB file, the rebuilt file.
 
 import { gatherSegment, rangesOf, swapped, type Segment } from "./byteMap.ts";
-import { acceptedAsIs, resolve, scan, thisComputersZone, type FileFacts, type Flag } from "./batch.ts";
+import { acceptedAsIs, cutShort, resolve, scan, thisComputersZone, undrawn, type FileFacts, type Flag } from "./batch.ts";
 import { canPair, layoutOf, possiblePairs, type Pair } from "./pairing.ts";
 import { partsAmong } from "./parts.ts";
 import type { Plan } from "./plan.ts";
@@ -43,6 +43,8 @@ export interface Panels {
     name: string; size: number; sha256: string; summary: string; start: string | null; device: string;
     kinds: string[]; series: number; electrodes: string[]; sampleBytes: number; otherBytes: number; residualNote: string;
     notes: string[]; stimulus: number; annotations: number; amplifierSettings: number; acceptedAsIs: string[];
+    /** ABF outputs that had a waveform and were not drawn. */
+    undrawn: number; cutShort: { held: number; counted: number } | null; patchMaster: boolean;
     companions: { name: string; size: number }[]; notTaken: string[];
     /** For each of `bins` equal stretches of the file, the share of its bytes that are samples. */
     strip: number[]; trace: Trace | null;
@@ -266,7 +268,7 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
         residualNote: plan.residualNote, notes: plan.notes ?? [], stimulus: plan.stimulus?.length ?? 0,
         annotations: (plan.annotations ?? []).reduce((n, x) => n + x.times.length, 0),
         amplifierSettings: plan.series.filter((s) => (s.settings?.length ?? 0) > 0 || s.extra).length,
-        acceptedAsIs: fact.acceptedAsIs, companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
+        acceptedAsIs: fact.acceptedAsIs, undrawn: undrawn(plan), cutShort: cutShort(plan), patchMaster: plan.format.startsWith("patchmaster"), companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
         notTaken: req.files.filter((f) => f !== main && !beside.companions.some((c) => c.name === f.name)).map((f) => f.name), strip: stripOf(bytes.byteLength, segments), trace: traceFromBytes(bytes, family),
       },
       nwb: {

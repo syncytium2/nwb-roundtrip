@@ -142,8 +142,9 @@ NWB file, and those limits from the original with a reader of its own. Over the 
 have none stored, and 41 differ (all 38 of `Evoked_APs.dat`, and 3 of `Nov2317A.dat`, where the largest sample is 0 and the value
 stored is a few steps below). In `Evoked_APs.dat` the differences are large: up to 64 mV, and more than 130 pA. In `Evoked_APs.dat` the file
 disagrees with itself about the current: its protocol holds at -140 pA and steps to 100 pA, the limits stored are about -138 to
-99 pA, and its samples times the scale stored with the trace are about -2 to 5 pA, some 33 times smaller. The conversion is that
-stored scale, so the current in its NWB file is wrong by the file's own protocol (read 2027-01-01). Why, we do not know.
+99 pA, and its samples times the scale stored with the trace are about -2 to 5 pA. The span is some 33 times smaller, but the
+low end is 73 times and the high end 18 times, and the samples drift by 15 counts over the 19 sweeps while the limits stay
+the same, so a wrong scale alone does not explain it. Why, we do not know; its numbers are not to be relied on.
 In 2,382 of those that agree, subtracting the stored zero offset would break the
 agreement, which supports leaving it alone. This is PatchMaster's own number, found where HEKA's notes say it is. It is not
 another reader: none has been compared.
@@ -165,7 +166,7 @@ another reader: none has been compared.
 
 ### 6. The program's own tests
 
-110 automated tests, run before every deploy, on simulated and made-up data only.
+113 automated tests, run before every deploy, on simulated and made-up data only.
 
 ### 7. The page, in a browser
 

@@ -18,6 +18,18 @@ export function acceptedAsIs(plan: Plan): string[] {
   return said;
 }
 
+/** How many ABF outputs had a waveform to draw and have none in the NWB file; an output that was off, or had no epoch on, had nothing to draw. */
+export function undrawn(plan: Plan): number {
+  return acceptedAsIs(plan).filter((t) => t.includes("no command waveform") && !/waveform is off|no epoch that is on/.test(t)).length;
+}
+
+/** What an ABF file cut short still holds of the samples its header counts; held and counted are equal when only bytes after the samples are gone. Null for a whole file. */
+export function cutShort(plan: Plan): { held: number; counted: number } | null {
+  const said = [plan.summary, ...(plan.remarks ?? [])].join(" ");
+  const m = /header counts (\d+) samples and the file holds (\d+)/.exec(said);
+  return m ? { held: Number(m[2]), counted: Number(m[1]) } : said.includes("cut short after its samples") ? { held: 1, counted: 1 } : null;
+}
+
 export type FlagKind = "no-time-zone" | "no-date" | "cannot-convert" | "output-exists" | "unpaired";
 
 /**

@@ -1,12 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { readAbf, type AbfDac, type AbfLayout } from "../src/abf.ts";
 import { planAbf } from "../src/abfPlan.ts";
+import { cutShort, undrawn } from "../src/batch.ts";
 import { commandOf } from "../src/abfStimulus.ts";
 import { nwbToOriginal, toNwb } from "../src/nwb.ts";
+import { handle, type Request } from "../src/page.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "nwb-roundtrip-stim-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -190,5 +192,34 @@ describe("an ABF file's protocol in the NWB file", () => {
     } finally {
       f.close();
     }
+  });
+});
+
+describe("what the page is told of an ABF file (src/page.ts)", () => {
+  const set = (at: number, n: number) => { const b = made(); new DataView(b.buffer).setInt16(at, n, true); return b; };
+
+  it("an output counts as not drawn only when it had something to draw", () => {
+    expect(undrawn(planAbf(made()).plan)).toBe(0); // DAC 0 is drawn, DAC 1 is off
+    expect(undrawn(planAbf(set(2308, 2)).plan)).toBe(1); // a ramp
+    expect(undrawn(planAbf(set(2296, 0)).plan)).toBe(0); // off
+  });
+
+  it("a file cut short is told apart from a whole one, with how much it holds", () => {
+    expect(cutShort(planAbf(made()).plan)).toBe(null);
+    expect(cutShort(planAbf(made().slice(0, 12 * 512 + 2 * 200)).plan)).toEqual({ held: 200, counted: 384 });
+  });
+
+  const ask = (bytes: Uint8Array, answers: Request["answers"]) => handle({ id: 1, files: [{ name: "made.abf", bytes: bytes.slice().buffer as ArrayBuffer }], answers }, () => {});
+
+  it("in the hour the clocks repeat, the zone is not enough, the page's form knows it is asked for the offset, and the offset is taken", async () => {
+    const b = made(), v = new DataView(b.buffer);
+    v.setInt32(20, 20261101, true); v.setInt32(24, 5400, true);
+    const r = await ask(b, { timeZone: "America/New_York", pair: "unpaired" });
+    expect(r.kind).toBe("questions");
+    if (r.kind !== "questions") return;
+    expect(r.questions.map((q) => q.flag)).toEqual(["no-time-zone"]);
+    expect(r.questions[0].says).toContain("Give the offset itself");
+    expect(readFileSync(join(import.meta.dirname, "..", "site", "index.html"), "utf8")).toContain("/Give the offset itself/");
+    expect((await ask(b, { utcOffset: "-04:00", pair: "unpaired" })).kind).toBe("done");
   });
 });

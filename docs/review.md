@@ -107,7 +107,7 @@ git clone --depth 1 https://github.com/swharden/pyABF ../pyABF
 node src/cli.ts verify fixtures/simulated-*.dat ../pyABF/data/abfs/*.abf
 ```
 
-`npm test` ends with `110 passed`. `verify` ends with `85 of 85 identical after the round trip`; that count is for pyABF's
+`npm test` ends with `113 passed`. `verify` ends with `85 of 85 identical after the round trip`; that count is for pyABF's
 commit `3ad9cd6f`, and a later one may hold more files. For the checks in Python:
 
 ```

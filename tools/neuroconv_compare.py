@@ -9,7 +9,9 @@ unit. Then, from the NWB files alone (h5py):
 
 - the recorded samples, in SI units, against pyABF's, for channels in volts or amperes;
 - the amplifier's gain and low-pass filter, where Clampex recorded them (the amplifier "telegraphed" them);
-- the rebuilt stimulus against pyABF's, by the kinds of epoch its output uses.
+- the rebuilt stimulus against pyABF's, by the kinds of epoch its output uses;
+- where a Clampex user list sets a step's level, the rebuilt stimulus against the command the file recorded on a channel of
+  its own, because pyABF does not apply a user list either (see `against_recorded`).
 
 pyABF is the reference for the stimulus, and it is another reading of the protocol, not a recording of what was sent.
 NeuroConv takes the stimulus from Neo. The NWB files are left in OUTDIR.
@@ -56,8 +58,34 @@ def kind(abf, k):
         return "output off"
     if dac.nWaveformSource[k] != 1:
         return "a stimulus file"
+    listed = getattr(abf, "_userListSection", None)
+    varied = bool(listed and listed._entryCount and any(listed.nULEnable))
     used = {KINDS.get(t, "?") for t, d, n, inc in zip(e.nEpochType, e.nDACNum, e.lEpochInitDuration, e.lEpochDurationInc) if d == k and (n or inc)}
-    return "steps only" if used <= {"step"} else " and ".join(sorted(used - {"step"}))
+    if not used:
+        return "no epoch switched on"
+    if used == {"step"}:
+        return "steps, levels from a user list" if varied else "steps only"
+    return " and ".join(sorted(used - {"step"}))
+
+
+def against_recorded(abf, k, drawn):
+    """The largest distance between the level drawn and the level recorded, over every epoch of every sweep, in the unit of output k.
+
+    The recorded command is the channel in the output's unit. Each epoch is read from 70 to 98 % of its length, where the
+    recorded level has settled. None when the file recorded no such channel."""
+    channel = next((c for c in abf.channelList if abf.adcUnits[c] == abf.dacUnits[k]), None)
+    if channel is None:
+        return None
+    drawn, largest = drawn.reshape(abf.sweepCount, -1), 0.0
+    for s in abf.sweepList:
+        abf.setSweep(s, channel=k)
+        epochs = list(zip(abf.sweepEpochs.p1s, abf.sweepEpochs.p2s))
+        abf.setSweep(s, channel=channel)
+        for a, b in epochs:
+            part = slice(int(a + 0.7 * (b - a)), int(a + 0.98 * (b - a)))
+            if b - a >= 100:
+                largest = max(largest, abs(float(np.mean(abf.sweepY[part])) - float(np.mean(drawn[s, part]))))
+    return largest
 
 
 def one(job):
@@ -96,14 +124,18 @@ def one(job):
                 row["filter"] = "lowpass_filter_bandwidth" in g or "filtering" in g.attrs
                 made = list(h["stimulus/presentation"].values()) if "stimulus/presentation" in h else []
                 if made:
-                    y = made[0]["data"][:]
+                    d = made[0]["data"]
+                    y = d[:] * float(d.attrs["conversion"]) / SI.get(abf.dacUnits[k], 1)
                     want = []
                     for s in abf.sweepList:
                         abf.setSweep(s, channel=k)
                         want.append(np.array(abf.sweepC, float))
                     want = np.concatenate(want)
                     largest = float(np.nanmax(np.abs(want - y))) if np.isfinite(want).any() else None
-                    row["stimulus"] = {"kind": kind(abf, k), "unit": abf.dacUnits[k], "largest": largest, "agrees": largest is not None and largest < 0.01}
+                    what, within = kind(abf, k), 0.01
+                    if "user list" in what:
+                        largest, within = against_recorded(abf, k, y), 10
+                    row["stimulus"] = {"kind": what, "unit": abf.dacUnits[k], "largest": largest, "agrees": largest is not None and largest < within}
     return rows
 
 
@@ -129,13 +161,15 @@ def figure(folder, outdir, to, name="model_vc_ramp.abf"):
     abf = pyabf.ABF(str(Path(folder) / name))
     n, sweeps = abf.sweepPointCount, abf.sweepCount
     with h5py.File(Path(outdir) / f"{name}.0.nwb") as h:
-        y = next(iter(h["stimulus/presentation"].values()))["data"][:n]
+        d = next(iter(h["stimulus/presentation"].values()))["data"]
+        y = d[:n] * float(d.attrs["conversion"]) * 1000
+    at = [0, *(np.flatnonzero(np.abs(np.diff(y)) > 1e-6) + 1).tolist()]
     bins = 120  # the mean of each of 120 stretches of the sweep, over all sweeps for the current
     cut = lambda v: [round(float(p.mean()), 3) for p in np.array_split(v, bins)]
     abf.setSweep(0)
     Path(to).write_text(json.dumps({
         "file": name, "sweeps": sweeps, "ms": 1000 * n / abf.dataRate,
-        "current_pA": cut(abf.data[0].reshape(sweeps, n).mean(axis=0)), "ramp_mV": cut(abf.sweepC), "neuroconv_mV": cut(y),
+        "current_pA": cut(abf.data[0].reshape(sweeps, n).mean(axis=0)), "ramp_mV": cut(abf.sweepC), "neuroconv_steps": [[round(1000 * i / abf.dataRate, 3), round(float(y[i]), 3)] for i in at],
     }) + "\n")
 
 
@@ -166,7 +200,7 @@ def main():
     for r in rows:
         if r["stimulus"]:
             by[r["stimulus"]["kind"]].append(r)
-    print("stimulus rebuilt, by what makes the command: outputs, files, outputs that agree with pyABF's (within 0.01 of the unit)")
+    print("stimulus rebuilt, by what makes the command: outputs, files, outputs that agree with pyABF's (within 0.01 of the unit; a user list: with the recorded command, within 10)")
     for k, v in sorted(by.items(), key=lambda kv: -len(kv[1])):
         print(f"  {k}: {len(v)}, {len({r['file'] for r in v})}, {sum(r['stimulus']['agrees'] for r in v)}")
         if nwb:
@@ -175,7 +209,7 @@ def main():
         for r in v:
             if not r["stimulus"]["agrees"]:
                 s = r["stimulus"]
-                print(f"      {r['file']} output {r['channel']}: " + (f"{s['largest']:.4g} {s['unit']} apart at most" if s["largest"] is not None else "pyABF has nothing to compare with"))
+                print(f"      {r['file']} output {r['channel']}: " + (f"{s['largest']:.4g} {s['unit']} apart at most" if s["largest"] is not None else "nothing to compare with"))
     none = Counter(r["why"][0] for r in rows if not r["stimulus"] and r["why"])
     for why, n in none.most_common(6):
         print(f"  no stimulus, {n} channel(s): {why}")

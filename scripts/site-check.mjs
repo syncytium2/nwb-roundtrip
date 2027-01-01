@@ -19,6 +19,14 @@ import { fileURLToPath } from "node:url";
 import { launchBrowser } from "./launch-browser.mjs";
 import { VERSION } from "../src/nwb.ts";
 
+/** The whole page in one picture, from a window as tall as the page: Chromium's own full-page picture can repeat the top of it. */
+async function whole(page, path) {
+  const was = page.viewportSize();
+  await page.setViewportSize({ width: was.width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+  await page.screenshot({ path });
+  await page.setViewportSize(was);
+}
+
 /** site/_headers read as Cloudflare reads it: a path, then its headers indented under it. */
 function headersFile(text) {
   const rules = [];
@@ -94,7 +102,7 @@ async function visit(name, viewport, act) {
   }
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (over > 0) problems.push(`${name}: the page is ${over} px wider than the window`);
-  await page.screenshot({ path: `${out}/${name}.png`, fullPage: true });
+  await whole(page, `${out}/${name}.png`);
   await context.close();
 }
 
@@ -133,8 +141,8 @@ try {
     if ((await theme(page)) !== "dark") throw new Error("a first visit is not dark");
     await identical(page);
     await headingsClear(page);
-    await page.screenshot({ path: `${out}/dark.png`, fullPage: true });
-    for (const width of [701, 768, 1024, 1280, 1420, 1421]) { await page.setViewportSize({ width, height: 1000 }); await headingsClear(page); await labelsSized(page); await mapWhole(page); if (width === 1024) await page.screenshot({ path: `${out}/stacked.png`, fullPage: true }); }
+    await whole(page, `${out}/dark.png`);
+    for (const width of [701, 768, 1024, 1280, 1420, 1421]) { await page.setViewportSize({ width, height: 1000 }); await headingsClear(page); await labelsSized(page); await mapWhole(page); if (width === 1024) await whole(page, `${out}/stacked.png`); }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await labelsFit(page);
   });
@@ -171,7 +179,7 @@ try {
       await page.locator("#flow-status", { hasText: "Done" }).waitFor({ timeout: 120000 });
       await identical(page);
       await labelsFit(page);
-      console.log(`in the page: ${basename(recording)} identical, SHA-256 ${await page.locator("#p-rebuilt .hash").last().innerText()}`);
+      console.log(`in the page: ${basename(recording)} identical, SHA-256 ${await page.locator("#p-rebuilt .hash").last().textContent()}`);
     });
   }
 } finally {

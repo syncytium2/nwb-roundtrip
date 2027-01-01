@@ -173,8 +173,9 @@ NeuroConv made. The tables above the recordings table (simultaneous, sequential 
 
 | Validator | Run on | Found |
 |---|---|---|
-| `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0), the extension's schema included | the simulated recording, the 30 public PatchMaster recordings that convert, one ABF 1 and one ABF 2 file | no errors |
+| `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0), the extension's schema included | the simulated recording, the 30 public PatchMaster recordings that convert, and all 83 public ABF files (2027-01-01) | no errors |
 | Plain pynwb, nothing installed | one real PatchMaster recording, one ABF 2 file | the extension's types open and its fields read back |
+| NWB Inspector 0.7.2, its DANDI settings, subject given and no cell ID (2027-01-01) | the simulated recording, two public ABF files, HEKA's `Evoked_APs.dat` | nothing critical, so nothing that blocks an upload. Best-practice violation: no `cell_id`. Suggestions: experimenter, institution and the like |
 | NWB Inspector 0.7.2 | the simulated recording, one ABF 1 file | one critical finding: no `Subject`. One best-practice violation: no `cell_id`. Suggestions: experimenter, institution and the like. No recording holds these |
 | `dandi validate` (dandi 0.82.0), outside a Dandiset | the simulated recording, one ABF 2 file (version 0.2.0); one real PatchMaster recording with subject and cell ID given (0.3.0) | no `Subject` and no `cell_id`; with them given, only "not inside a Dandiset" |
 

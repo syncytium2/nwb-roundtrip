@@ -158,7 +158,7 @@ another reader: none has been compared.
 
 ### 6. The program's own tests
 
-109 automated tests, run before every deploy, on simulated and made-up data only.
+110 automated tests, run before every deploy, on simulated and made-up data only.
 
 ### 7. The page, in a browser
 

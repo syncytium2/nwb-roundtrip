@@ -59,6 +59,7 @@
   .methods p.lead { font-size: 1.12em; max-width: 78ch; }
   .checks tbody th { color: var(--ink); white-space: nowrap; } .checks tbody th.ok { color: var(--ok); } .checks tbody th.flag { color: var(--flag); }
   .compare td.ok { white-space: normal; }
+  @media (max-width: 700px) { .compare thead { display: none; } .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; } .compare tbody th { border-top: 1px solid var(--line); padding: 10px 0 2px; } .compare td { border: 0 !important; padding: 1px 0 1px 8px !important; } .compare td::before { content: attr(data-t) ": "; color: var(--muted); } }
   .ramp { --hdr: #4590cf; --nc: #d0782a; margin: 10px 0; max-width: 470px; } :root[data-theme="light"] .ramp { --hdr: #1f5fbf; --nc: #b4480c; }
   .ramp svg { display: block; width: 100%; height: auto; } .ramp text { fill: var(--muted); font: 11px system-ui, sans-serif; } .ramp text.h { fill: var(--ink); font-weight: 600; font-size: 12px; }
   .ramp path { fill: none; stroke-width: 2; stroke-linejoin: round; } .ramp .grid { stroke: var(--line); stroke-width: 1; } .ramp .rec { stroke: var(--ink); } .ramp .hdr { stroke: var(--hdr); } .ramp .nc { stroke: var(--nc); stroke-dasharray: 6 3; }
@@ -157,7 +158,7 @@
 <p>Any converter can misread a recording, including this one. If the original is inside, a mistake can be found and fixed years from now, by someone who has never met you. You can't simply upload the original alongside: in an ordinary NWB dataset, DANDI's upload program skips <code>.dat</code> and <code>.abf</code> files. Every NWB file made here also carries written steps and a short script for getting the original out, so nobody needs this tool to do it.</p>
 
 <h3>3. It leaves a stimulus out rather than draw it wrong</h3>
-<p>An ABF file stores the settings of its protocol, not the stimulus that was sent, so a converter has to draw the stimulus from the settings. We ran NeuroConv 0.11.0 on 83 public ABF files. <strong>Every current and voltage recording came through correctly.</strong> The stimulus it draws on request was right for 45 of 47 outputs that used only steps, and for none of the 20 that used ramps: it drew them as flat steps.</p>
+<p>Unless you recorded the command on a channel of its own, an ABF file holds only the protocol's settings, and a converter has to draw the stimulus from them. We ran NeuroConv 0.11.0 on 83 public ABF files. <strong>Every current and voltage recording came through correctly.</strong> The stimulus it can draw was right for 45 of the 47 that used only steps, and for none of the 20 that used ramps: it drew them as flat steps.</p>
 <figure class="ramp">
 <svg viewBox="0 0 420 286" role="img" aria-labelledby="ramp-t">
   <title id="ramp-t">One recording, two stimulus traces. Top: the recorded current slopes down and then up. Bottom: the file's protocol is a voltage ramp from -70 to -80 mV and back, which fits; the stimulus NeuroConv wrote is a flat step at -80 mV, which does not.</title>
@@ -173,26 +174,26 @@
 </svg>
 <figcaption class="sub">A public voltage-clamp recording of a model cell, <code>model_vc_ramp.abf</code>. Current: mean of 50 sweeps. The file's ramp is as pyABF, a separate ABF reader, works it out.</figcaption>
 </figure>
-<p>This tool draws the stimulus only for step protocols. For a ramp it keeps the protocol's settings and adds no trace, so there is no wrong one to mislead a reader. <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/neuroconv-comparison.md">The full comparison, and how to repeat it</a></p>
+<p>Of the same 47 step protocols this tool drew 42, all correctly, and left 5 out. It draws no ramps: it keeps the protocol's settings and adds no trace, so there is no wrong one to mislead a reader. For PatchMaster files it draws no stimulus yet. If you did record the command on a channel, both tools keep that recording, and NeuroConv can label it as the stimulus. <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/neuroconv-comparison.md">The full comparison, and how to repeat it</a></p>
 
 <h3>Side by side</h3>
 <div class="tablewrap">
 <table class="checks compare">
   <thead><tr><th></th><th>nwb-roundtrip</th><th>NeuroConv</th><th>NWB GUIDE</th><th>x-to-nwb</th></tr></thead>
   <tbody>
-    <tr><th>PatchMaster <code>.dat</code></th><td class="ok">Yes</td><td>No</td><td>No</td><td class="ok">Yes</td></tr>
-    <tr><th>Clampex <code>.abf</code></th><td class="ok">Yes</td><td class="ok">Yes</td><td>No</td><td class="ok">Yes</td></tr>
-    <tr><th>Works without writing code</th><td class="ok">Yes, in this page</td><td>No, Python</td><td class="ok">Yes, desktop app</td><td>Command line</td></tr>
-    <tr><th>Original file kept inside</th><td class="ok">Yes</td><td>No</td><td>No</td><td>No</td></tr>
-    <tr><th>Stimulus trace, PatchMaster</th><td>Not yet</td><td>–</td><td>–</td><td class="ok">Yes</td></tr>
-    <tr><th>Stimulus trace, ABF</th><td>Steps only</td><td>Steps; ramps come out flat</td><td>–</td><td class="ok">Yes</td></tr>
-    <tr><th>Groups sweeps by repeat and condition</th><td>No</td><td class="ok">Yes</td><td>–</td><td>Not checked</td></tr>
-    <tr><th>Combines with imaging or behavior</th><td>No</td><td class="ok">Yes</td><td class="ok">Yes</td><td>No</td></tr>
-    <tr><th>Latest release</th><td>December 2026</td><td>December 2026</td><td>March 2026</td><td>December 2020</td></tr>
+    <tr><th>PatchMaster <code>.dat</code></th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv">No</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb" class="ok">Yes</td></tr>
+    <tr><th>Clampex <code>.abf</code></th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb" class="ok">Yes</td></tr>
+    <tr><th>Works without writing code</th><td data-t="nwb-roundtrip" class="ok">Yes, in this page (adding DANDI's subject and cell ID needs the command line)</td><td data-t="NeuroConv">No, Python</td><td data-t="NWB GUIDE" class="ok">Yes, desktop app</td><td data-t="x-to-nwb">Command line</td></tr>
+    <tr><th>Original file kept inside</th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv">No</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb">No</td></tr>
+    <tr><th>Stimulus trace, PatchMaster</th><td data-t="nwb-roundtrip">Not yet</td><td data-t="NeuroConv">–</td><td data-t="NWB GUIDE">–</td><td data-t="x-to-nwb" class="ok">Yes (version 2x90)</td></tr>
+    <tr><th>Stimulus trace, ABF</th><td data-t="nwb-roundtrip">Steps only</td><td data-t="NeuroConv">Steps; ramps come out flat</td><td data-t="NWB GUIDE">–</td><td data-t="x-to-nwb" class="ok">Yes</td></tr>
+    <tr><th>Groups sweeps by repeat and condition</th><td data-t="nwb-roundtrip">No</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE">–</td><td data-t="x-to-nwb">Not checked</td></tr>
+    <tr><th>Combines with imaging or behavior</th><td data-t="nwb-roundtrip">No</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE" class="ok">Yes</td><td data-t="x-to-nwb">No</td></tr>
+    <tr><th>Latest release</th><td data-t="nwb-roundtrip">December 2026</td><td data-t="NeuroConv">December 2026</td><td data-t="NWB GUIDE">March 2026</td><td data-t="x-to-nwb">December 2020</td></tr>
   </tbody>
 </table>
 </div>
-<p class="sub">We ran NeuroConv. The entries for <a href="https://github.com/NeurodataWithoutBorders/nwb-guide">NWB GUIDE</a> and <a href="https://github.com/byte-physics/x-to-nwb">x-to-nwb</a> come from their documentation and source. <a href="https://github.com/ZeitgeberH/patchview">PatchView</a>, an analysis program, can also export PatchMaster recordings to NWB; we have not compared it.</p>
+<p class="sub">We ran nwb-roundtrip and NeuroConv. We did not run the other two: the entries for <a href="https://github.com/NeurodataWithoutBorders/nwb-guide">NWB GUIDE</a> and <a href="https://github.com/byte-physics/x-to-nwb">x-to-nwb</a> come from their documentation and source. <a href="https://github.com/ZeitgeberH/patchview">PatchView</a>, an analysis program, can also export PatchMaster recordings to NWB; we have not compared it.</p>
 
 <p class="card claim"><strong>Use <a href="https://neuroconv.readthedocs.io">NeuroConv</a> instead</strong> if your recordings are ABF files, you work in Python, and you want sweeps grouped by repeat and condition, or combined with imaging or behavior.</p>
 
@@ -210,13 +211,16 @@
 <p>You find out as soon as you choose the file, and your original is only read, never changed.</p>
 
 <h3>What it will ask you</h3>
-<p>Recordings don't store everything NWB wants, so it asks: which time zone the rig was in and, for ABF, which stimulus went with which channel (or you can leave them unpaired). DANDI also requires a subject and a cell ID. This page can't add those yet; <a href="#many">the command line can</a>.</p>
+<p>Recordings don't store everything NWB wants, so it asks: which time zone the rig was in and, for ABF, which stimulus went with which channel (you can skip this, and the file then won't link them). DANDI also requires a subject and a cell ID. This page can't add those yet; <a href="#many">the command line can</a>.</p>
 
 <h3>What is still missing</h3>
-<p>None of this affects your recorded sweeps.</p>
+<p>Your recorded sweeps are in the NWB file either way. What may be missing is the <strong>stimulus</strong>:</p>
 <ul>
-  <li><strong>The stimulus as a trace.</strong> You get one for ABF step protocols. For ABF ramps and trains, the protocol's settings are written out but not drawn. For PatchMaster, they are kept only inside the stored original. Until that is done, describe the protocol in your dataset's description.</li>
+  <li><strong>ABF, steps:</strong> drawn as a trace.</li>
+  <li><strong>ABF, ramps and trains:</strong> the protocol's settings are written out, but no trace is drawn.</li>
+  <li><strong>PatchMaster:</strong> neither a trace nor the settings are in the NWB data yet. Both can still be worked out from the original stored inside.</li>
 </ul>
+<p>Where there is no trace, describe the protocol in your dataset, for example: 500 ms steps, −20 to +100 pA in 10 pA increments.</p>
 
 <h3>Worth knowing when you read the numbers</h3>
 <ul>
@@ -241,7 +245,7 @@
 <p>Getting the original back doesn't prove that the numbers in the NWB file are right, so those were checked separately:</p>
 <ul>
   <li><strong>ABF:</strong> every sample in the 83 files agrees with two other readers, pyABF and Neo.</li>
-  <li><strong>PatchMaster:</strong> it stores the smallest and largest value of each trace. Of the 6,748 public traces that have them, 6,707 match. <strong>41 do not, and we don't know why</strong>: 38 are in one of HEKA's own demonstration files, where the values differ by up to 64 mV. No other program's reading has been compared yet.</li>
+  <li><strong>PatchMaster:</strong> it stores the smallest and largest value of each trace. Of the 6,748 public traces that have them, 6,707 match. <strong>41 do not</strong>, and 38 of those are in one of HEKA's demonstration files, where they differ by up to 64 mV. We don't yet know which is right, and no other program's reading has been compared. Before you share PatchMaster recordings, compare a few sweeps with PatchMaster's own display.</li>
   <li><strong>NWB and DANDI:</strong> the files pass NWB's validator. Once the subject and cell ID are given, they pass DANDI's too. We have not yet published a dataset on DANDI with it.</li>
 </ul>
 <p><strong>This is an early version</strong>, and no one outside the project has reviewed it. <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/validation.md">The full record</a> says how each check was run.</p>

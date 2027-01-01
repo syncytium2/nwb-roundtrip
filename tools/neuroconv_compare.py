@@ -1,6 +1,6 @@
 """What NeuroConv writes from the public ABF files, beside what the files hold.
 
-    PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/neuroconv_compare.py PYABF/data/abfs OUTDIR [--figure FILE.json]
+    PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/neuroconv_compare.py PYABF/data/abfs OUTDIR [--ours FOLDER] [--figure FILE.json]
 
 Each recorded channel of each ABF file is converted with the interface NeuroConv recommends (AxonIntracellularInterface),
 with the stimulus it can rebuild from the protocol (stimulus_command) where it takes one: the command output with the
@@ -13,11 +13,15 @@ unit. Then, from the NWB files alone (h5py):
 
 pyABF is the reference for the stimulus, and it is another reading of the protocol, not a recording of what was sent.
 NeuroConv takes the stimulus from Neo. The NWB files are left in OUTDIR.
+
+--ours: the same outputs in this tool's NWB files, FOLDER/NAME.abf.nwb (made with `convert --unpaired`). Its rules for steps are
+pyABF's, so that its steps agree shows only that they were applied correctly.
 """
 import contextlib
 import datetime
 import io
 import json
+import re
 import sys
 import warnings
 from collections import Counter, defaultdict
@@ -103,6 +107,23 @@ def one(job):
     return rows
 
 
+def ours(folder, nwb, row):
+    """Whether this tool drew the command of the same output, and whether every sweep of it agrees with pyABF's."""
+    k, abf = row["channel"], pyabf.ABF(str(Path(folder) / row["file"]))
+    with h5py.File(Path(nwb) / f"{row['file']}.nwb") as h:
+        made = h["stimulus/presentation"] if "stimulus/presentation" in h else {}
+        names = sorted(n for n in made if re.match(rf"sweep_\d+_dac{k}_", n))
+        if not names:
+            return None
+        good = len(names) == abf.sweepCount
+        for n, sweep in zip(names, abf.sweepList):
+            abf.setSweep(sweep, channel=k)
+            d = made[n]["data"]
+            y = d[:] * float(d.attrs["conversion"]) / SI.get(abf.dacUnits[k], 1)
+            good = good and y.shape == abf.sweepC.shape and bool(np.abs(y - abf.sweepC).max() < 0.01)
+        return good
+
+
 def figure(folder, outdir, to, name="model_vc_ramp.abf"):
     """One sweep of a public ramp in voltage clamp: the current recorded, the ramp by pyABF, the stimulus NeuroConv wrote."""
     abf = pyabf.ABF(str(Path(folder) / name))
@@ -120,11 +141,13 @@ def figure(folder, outdir, to, name="model_vc_ramp.abf"):
 
 def main():
     args = sys.argv[1:]
-    to = None
-    if "--figure" in args:
-        at = args.index("--figure")
-        to = args[at + 1]
-        del args[at:at + 2]
+    given = {}
+    for name in ("--figure", "--ours"):
+        if name in args:
+            at = args.index(name)
+            given[name] = args[at + 1]
+            del args[at:at + 2]
+    to, nwb = given.get("--figure"), given.get("--ours")
     if len(args) != 2:
         print(__doc__)
         return 1
@@ -146,6 +169,9 @@ def main():
     print("stimulus rebuilt, by what makes the command: outputs, files, outputs that agree with pyABF's (within 0.01 of the unit)")
     for k, v in sorted(by.items(), key=lambda kv: -len(kv[1])):
         print(f"  {k}: {len(v)}, {len({r['file'] for r in v})}, {sum(r['stimulus']['agrees'] for r in v)}")
+        if nwb:
+            mine = [ours(folder, nwb, r) for r in v]
+            print(f"      this tool: {sum(m is not None for m in mine)} drawn, {sum(bool(m) for m in mine)} agree; {sum(m is None for m in mine)} left out")
         for r in v:
             if not r["stimulus"]["agrees"]:
                 s = r["stimulus"]

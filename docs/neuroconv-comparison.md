@@ -3,10 +3,12 @@
 Run on 2027-01-01 with NeuroConv 0.11.0, Neo 0.14.6 and pyABF 2.3.8, on the 83 public ABF files of the pyABF project. Repeat it
 with (`neuroconv[abf]` is needed in that environment):
 
-    PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/neuroconv_compare.py PYABF/data/abfs OUTDIR
+    PYTHONPATH=PYABF/src ~/.venvs/nwb/bin/python tools/neuroconv_compare.py PYABF/data/abfs OUTDIR --ours FOLDER
 
 We used the interface NeuroConv recommends, `AxonIntracellularInterface`, one channel at a time, with the stimulus it can rebuild
-from the protocol (`stimulus_command`). Without that option it writes no stimulus.
+from the protocol (`stimulus_command`). Without that option it writes none, unless
+the command was recorded on a channel of its own, which it can take instead (`stimulus_channel_name`); that is the better source where it exists.
+The other channels have no stimulus here: 29 are in ABF 1 files, which that option does not take, and the rest have no matching output or gave an error.
 
 ## What was found
 
@@ -38,7 +40,9 @@ a capacitance and a resistance answer a ramp; a flat step would give a flat curr
 
 ## What nwb-roundtrip does with the same files
 
-It draws the stimulus for step protocols only, and for the rest writes the protocol's table and no trace
+Of the 47 outputs that used steps only it drew 42, all of which agree with pyABF's, and left out 5: three whose protocol a user list
+varies, one with no step switched on, and one in `sine sweep magnitude 20.abf`. That they agree is less than it seems, because its rules
+for steps are pyABF's. It drew none of the others. For those it writes the protocol's table and no trace
 ([the decision](adr/2026-12-17-9a90-a-command-waveform-is-written-only-where-the-abf-epoch-table.md)). The low-pass filter goes in
 NWB's own field; the amplifier's gain is in the series' comments, not in a field of NWB's.
 

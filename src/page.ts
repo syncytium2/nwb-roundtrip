@@ -200,8 +200,8 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
   const recordings = req.files.filter((f) => /\.(dat|abf)$/i.test(f.name));
   if (recordings.length !== 1) {
     return { id, kind: "error", message: recordings.length === 0
-      ? "Choose a PatchMaster .dat or an Axon .abf file (for a recording PatchMaster left as separate files, choose the .dat and its parts together)."
-      : `Choose one recording at a time: ${recordings.map((f) => f.name).join(", ")} are ${recordings.length}.` };
+      ? "Choose a PatchMaster .dat or a Clampex .abf file. If PatchMaster saved separate files, choose the .dat and the others together."
+      : "This page converts one recording at a time." };
   }
   const main = recordings[0];
   const bytes = new Uint8Array(main.bytes);
@@ -267,7 +267,7 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
         annotations: (plan.annotations ?? []).reduce((n, x) => n + x.times.length, 0),
         amplifierSettings: plan.series.filter((s) => (s.settings?.length ?? 0) > 0 || s.extra).length,
         acceptedAsIs: fact.acceptedAsIs, companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
-        notTaken: beside.notTaken, strip: stripOf(bytes.byteLength, segments), trace: traceFromBytes(bytes, family),
+        notTaken: req.files.filter((f) => f !== main && !beside.companions.some((c) => c.name === f.name)).map((f) => f.name), strip: stripOf(bytes.byteLength, segments), trace: traceFromBytes(bytes, family),
       },
       nwb: {
         size: nwbBytes.byteLength, tree: read.tree, trace: read.trace, start: read.start,

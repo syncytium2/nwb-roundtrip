@@ -140,20 +140,27 @@ where an output is set to stay at its last level, a setting Neo does not read.
 PatchMaster stores the smallest and largest value of each trace. `tools/scale_check.py` reads the samples and the scale from the
 NWB file, and those limits from the original with a reader of its own. Over the 30 public files: 6,707 of 6,796 traces agree, 48
 have none stored, and 41 differ (all 38 of `Evoked_APs.dat`, and 3 of `Nov2317A.dat`, where the largest sample is 0 and the value
-stored is a few steps below). In `Evoked_APs.dat` the differences are large: up to 64 mV. We do not know why. In 2,382 of those that agree, subtracting the stored zero offset would break the
+stored is a few steps below). In `Evoked_APs.dat` the differences are large: up to 64 mV, and more than 130 pA. In `Evoked_APs.dat` the file
+disagrees with itself about the current: its protocol holds at -140 pA and steps to 100 pA, the limits stored are about -138 to
+99 pA, and its samples times the scale stored with the trace are about -2 to 5 pA, some 33 times smaller. The conversion is that
+stored scale, so the current in its NWB file is wrong by the file's own protocol (read 2027-01-01). Why, we do not know.
+In 2,382 of those that agree, subtracting the stored zero offset would break the
 agreement, which supports leaving it alone. This is PatchMaster's own number, found where HEKA's notes say it is. It is not
 another reader: none has been compared.
 
 ### 5. Valid NWB
 
 - `pynwb-validate` (pynwb 4.2.0, NWB 2.11.0): no errors, on files made from the simulated recording, all 30 public
-  PatchMaster recordings that convert, and ABF 1 and ABF 2 files.
+  PatchMaster recordings that convert, and all 83 public ABF files (2027-01-01).
 - NWB Inspector 0.7.2 and DANDI's validator (dandi 0.82.0): the only findings are about what a recording does not
   hold (subject and cell ID; and, as NWB Inspector's suggestions, experimenter, experiment description, institution and
   keywords). With subject and cell ID given on the command line, DANDI's only remark is "not inside a Dandiset". One
   public file has more: in `FMN_DemoData.dat` 46 sweeps have a clock before 1980, which cannot be right, and from 0.7.2
   they start before the session (which starts at the earliest clock that can be right), so NWB Inspector reports 92 of
   its series as starting at a negative time.
+- NWB Inspector 0.7.2 with its DANDI settings, on four files given a subject and no cell ID (2027-01-01: the simulated recording,
+  two public ABF files and `Evoked_APs.dat`): nothing critical, so nothing that blocks an upload; the missing cell ID is a
+  best-practice violation.
 - The extension's types and added fields read back with plain pynwb.
 
 ### 6. The program's own tests

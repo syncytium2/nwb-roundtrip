@@ -36,6 +36,7 @@ import h5py
 import numpy as np
 import pyabf
 
+VERSION = json.loads((Path(__file__).resolve().parent.parent / "package.json").read_text())["version"]
 KINDS = {1: "step", 2: "ramp", 3: "pulse train", 4: "triangle train", 5: "cosine train", 7: "biphasic train"}
 SI = {"A": 1, "mA": 1e-3, "uA": 1e-6, "nA": 1e-9, "pA": 1e-12, "V": 1, "mV": 1e-3, "uV": 1e-6}
 
@@ -52,7 +53,11 @@ def convert(path, channel, name, command, mode, out):
 
 
 def kind(abf, k):
-    """What makes the command of output k, from the ABF's own tables."""
+    """What makes the command of output k, from the ABF's own tables.
+
+    The converter's own rules are commandOf in src/abfStimulus.ts, which also refuses alternating outputs, sweeps of unequal
+    length and recordings that are not episodic. This is apart from them on purpose, so that the converter is not judged by
+    its own code; on the 83 files the two agree for all 94 outputs NeuroConv drew."""
     dac, e = abf._dacSection, abf._epochPerDacSection
     if not dac.nWaveformEnable[k]:
         return "output off"
@@ -64,7 +69,7 @@ def kind(abf, k):
     if not used:
         return "no epoch switched on"
     if used == {"step"}:
-        return "steps, levels from a user list" if varied else "steps only"
+        return "steps, varied by a user list" if varied else "steps only"
     return " and ".join(sorted(used - {"step"}))
 
 
@@ -175,6 +180,9 @@ def figure(folder, outdir, to, name="model_vc_ramp.abf"):
 
 def main():
     args = sys.argv[1:]
+    if "--version" in args:
+        print(f"neuroconv_compare, nwb-roundtrip {VERSION}")
+        return 0
     given = {}
     for name in ("--figure", "--ours"):
         if name in args:
@@ -192,7 +200,7 @@ def main():
         rows = [r for rs in pool.map(one, [(f, outdir) for f in files]) for r in rs]
     e = [r for r in rows if r["electrical"]]
     t = [r for r in rows if r.get("telegraphed")]
-    print(f"NeuroConv {version('neuroconv')}, Neo {version('neo')}, pyABF {pyabf.__version__}; {datetime.date.today()}")
+    print(f"neuroconv_compare, nwb-roundtrip {VERSION}; NeuroConv {version('neuroconv')}, Neo {version('neo')}, pyABF {pyabf.__version__}; {datetime.date.today()}")
     print(f"files: {len(files)}; channels: {len(rows)}, converted {sum(r['converted'] for r in rows)}")
     print(f"channels in volts or amperes: {len(e)}; samples agree with pyABF's: {sum(bool(r.get('samples')) for r in e)}")
     print(f"channels whose amplifier settings Clampex recorded: {len(t)}, in {len({r['file'] for r in t})} files; gain written: {sum(r['gain'] for r in t)}; filter written: {sum(r['filter'] for r in t)}")

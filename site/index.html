@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-ZrK3aQTEBUzKwgm1Dy3kIsFhDzC3NPOqccerAcDX1gs='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-sKpmGETMaab9zcoSM3um12yeZL2ovkG6UeMo57JBTPw='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nwb-roundtrip: patch-clamp recordings as NWB, with the original kept inside</title>
@@ -60,8 +60,8 @@
   .methods p.lead { font-size: 1.12em; max-width: 78ch; }
   .checks tbody th { color: var(--ink); white-space: nowrap; } .checks tbody th.ok { color: var(--ok); } .checks tbody th.flag { color: var(--flag); }
   .compare td.ok { white-space: normal; }
-  @media (max-width: 700px) { .compare thead { display: none; } .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; } .compare tbody th { border-top: 1px solid var(--line); padding: 10px 0 2px; } .compare td { border: 0 !important; padding: 1px 0 1px 8px !important; } .compare td::before { content: attr(data-t) ": "; color: var(--muted); } }
-  .ramp { --hdr: #4590cf; --nc: #d0782a; margin: 10px 0; max-width: 470px; flex: 1 1 380px; } :root[data-theme="light"] .ramp { --hdr: #1f5fbf; --nc: #b4480c; }
+  @media (max-width: 700px) { .compare thead { display: none; } .compare, .compare tbody, .compare th, .compare td { display: block; } .compare tr { display: grid; grid-template-columns: 1fr 1fr; } .compare tbody th { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 10px 0 2px; } .checks.gets tbody th { white-space: normal; } .compare td { border: 0 !important; padding: 1px 0 1px 8px !important; } .compare td::before { content: attr(data-t) ": "; color: var(--muted); } }
+  .ramp { --hdr: #4590cf; --nc: #d0782a; margin: 10px 0; max-width: 540px; flex: 1 1 400px; } :root[data-theme="light"] .ramp { --hdr: #1f5fbf; --nc: #b4480c; }
   .ramp svg { display: block; width: 100%; height: auto; } .ramp text { fill: var(--muted); font: 11px system-ui, sans-serif; } .ramp text.h { fill: var(--ink); font-weight: 600; font-size: 12px; }
   .ramp path { fill: none; stroke-width: 2; stroke-linejoin: round; } .ramp .grid { stroke: var(--line); stroke-width: 1; } .ramp .rec { stroke: var(--ink); } .ramp .hdr { stroke: var(--hdr); } .ramp .nc { stroke: var(--nc); stroke-dasharray: 6 3; }
   .ramp .hdr-t { fill: var(--hdr); font-weight: 600; } .ramp .nc-t { fill: var(--nc); font-weight: 600; }
@@ -107,8 +107,9 @@
   .ask select, .ask input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; max-width: 100%; }
   .ask button { margin-top: 8px; font-weight: 600; }
   #flow-status { min-height: 1.4em; margin-top: 6px; }
-  #flow-status.bad { color: var(--bad); }
-  @media (max-width: 1100px) {
+  #flow-status.bad, .panel p.bad { color: var(--bad); } .panel p.bad { font-weight: 600; }
+  @media (max-width: 900px) {
+    .panel.waiting { min-height: 0; }
     .panels { grid-template-columns: minmax(0, 1fr); }
     .arrow { transform: rotate(90deg); margin: 2px 0; }
   }
@@ -135,7 +136,7 @@
 <div class="methods" id="top">
 
 <h1>Share patch-clamp recordings as NWB, with your original file kept inside</h1>
-<p class="lead">nwb-roundtrip converts PatchMaster <code>.dat</code> and Clampex <code>.abf</code> recordings to <a href="https://www.nwb.org">NWB</a>, the format the <a href="https://dandiarchive.org">DANDI</a> archive takes. Any converter can misread a recording, so your whole original file is stored inside the NWB file, and anyone can get it back exactly.</p>
+<p class="lead">nwb-roundtrip converts PatchMaster <code>.dat</code> and Clampex <code>.abf</code> recordings to <a href="https://www.nwb.org">NWB</a>, the format the <a href="https://dandiarchive.org">DANDI</a> archive takes. Any converter can misread a recording, so your whole original file is stored inside the NWB file, and anyone can get it back exactly. NWB's own converters don't keep the original, and don't read PatchMaster files (<a href="#why">how they compare</a>).</p>
 <p class="lead">Try it with one of your own recordings: there is nothing to install, and the recording never leaves your computer. To upload to DANDI you also need to add the animal's details, which for now takes <a href="#many">the command line</a>.</p>
 
 <section class="flow" aria-label="A recording, its NWB file, and the original taken back out">
@@ -155,19 +156,18 @@
 </section>
 
 <h2 id="why">Why use this instead of NWB's own tools?</h2>
-<p>NWB and DANDI point people to NeuroConv, a Python library, and to NWB GUIDE, a desktop app. An older command-line converter, x-to-nwb, also reads patch-clamp files. Three things are different here, as of January 1, 2027.</p>
-<div class="card claim"><p><strong>Use <a href="https://neuroconv.readthedocs.io">NeuroConv</a> instead</strong> if your recordings are ABF files, you work in Python, and you want sweeps grouped by repeat and condition, or combined with imaging or behavior.</p>
-<p><strong>Try <a href="https://github.com/byte-physics/x-to-nwb">x-to-nwb</a></strong> if you need PatchMaster's stimulus as a trace now. This tool doesn't draw it yet.</p></div>
+<p>NWB and DANDI point people to NeuroConv, a Python library, and to NWB GUIDE, a desktop app. Three things are different here: it reads PatchMaster files, it keeps your original, and it leaves a stimulus out rather than draw it wrong.</p>
 
 <h3>1. It reads PatchMaster files, in your browser</h3>
-<p>NeuroConv and NWB GUIDE list no support for PatchMaster <code>.dat</code> files. (A NeuroConv developer <a href="https://github.com/catalystneuro/neuroconv/issues/2289">is working on it</a>.) NWB GUIDE lists none for Clampex <code>.abf</code> either. x-to-nwb reads both, but it was written for PatchMaster 2x90 and last released in December 2020.</p>
+<p>NeuroConv and NWB GUIDE list no support for PatchMaster <code>.dat</code> files. (A NeuroConv developer <a href="https://github.com/catalystneuro/neuroconv/issues/2289">is working on it</a>.) An older command-line converter, x-to-nwb, reads files from PatchMaster 2x90 and was last released in December 2020. Here, 30 public PatchMaster files converted, and in 28 of them every trace we could check matches the limits PatchMaster stored for it (<a href="#checked">what was checked</a>).</p>
 
 <h3>2. Your original file stays with the data</h3>
-<p>With the original inside, a mistake can be found and fixed years from now, by someone who has never met you. Uploading it alongside doesn't work well: in an ordinary NWB dataset, DANDI's upload program skips <code>.dat</code> and <code>.abf</code> files unless told otherwise.</p>
-<p>Nobody needs this tool to get the original out. Each NWB file carries written steps and a short script for it.</p>
+<p>With the original inside, a mistake can be found and fixed years from now, by someone who has never met you. Uploading the original alongside is less reliable: in an ordinary NWB dataset, DANDI's upload program skips <code>.dat</code> and <code>.abf</code> files unless told otherwise.</p>
+<p>You can get the original out without this tool: each NWB file carries written steps and a short script. Remember that everything in the original is shared with it, including other cells and your comments.</p>
 
 <h3>3. It leaves a stimulus out rather than draw it wrong</h3>
-<p>Unless you recorded the command on its own channel, an ABF file holds only the protocol's settings, and a converter has to work out the stimulus from them. We ran NeuroConv 0.11.0 and this tool on 83 public ABF files. <strong>Every current and voltage recording came through correctly in both.</strong> The stimulus did not. NeuroConv adds one only if you ask, and when we asked, every ramp came out as flat steps.</p>
+<p>An ABF file stores the stimulus as protocol settings, not as a trace, unless you recorded the command on its own channel. A converter has to work it out. We ran NeuroConv 0.11.0 and this tool on 83 public ABF files. <strong>Every current and voltage recording came through correctly in both.</strong> The stimulus is where they differ. NeuroConv adds one only if you ask; when we asked, every ramp came out as flat steps.</p>
+<p>This tool draws steps. It leaves ramps and trains out until they can be checked against Clampex itself, and writes the protocol's settings instead.</p>
 <div class="duo">
 <figure class="ramp">
 <svg viewBox="0 0 420 300" role="img" aria-labelledby="ramp-t">
@@ -175,57 +175,62 @@
   <text x="0" y="14" class="h">A. Current recorded (pA)</text>
   <text x="41" y="64" text-anchor="end">−140</text><text x="41" y="104" text-anchor="end">−160</text>
   <path class="grid" d="M46 60.0H412M46 100.0H412"/><path class="rec" d="M47.5 58.3L50.6 58.6L53.6 66.5L56.7 71.8L59.7 72.6L62.8 73.5L65.8 74.9L68.9 75.0L71.9 75.9L75.0 76.8L78.0 77.7L81.1 78.4L84.1 79.4L87.2 79.7L90.2 80.5L93.3 81.5L96.3 82.2L99.4 83.1L102.4 83.8L105.5 84.6L108.5 85.3L111.6 86.4L114.6 87.1L117.7 87.7L120.7 88.5L123.8 89.6L126.8 89.9L129.9 90.9L132.9 91.9L136.0 92.5L139.0 93.0L142.1 94.1L145.1 94.7L148.2 95.7L151.2 96.7L154.3 97.0L157.3 98.1L160.4 98.6L163.4 99.2L166.5 100.4L169.5 100.9L172.6 102.1L175.6 102.5L178.7 103.2L181.7 104.5L184.8 105.0L187.8 105.8L190.9 106.4L193.9 107.5L197.0 108.4L200.0 108.6L203.1 109.9L206.1 93.9L209.2 84.6L212.2 83.5L215.3 82.7L218.3 81.8L221.4 81.0L224.4 80.2L227.5 79.6L230.5 78.2L233.6 78.1L236.6 77.0L239.7 76.1L242.7 75.6L245.8 74.5L248.8 73.9L251.9 73.0L254.9 72.4L258.0 71.7L261.0 70.6L264.1 69.9L267.1 69.3L270.2 68.3L273.2 67.5L276.3 66.9L279.3 66.0L282.4 65.3L285.4 64.4L288.5 63.4L291.5 62.7L294.6 62.2L297.6 61.3L300.7 60.5L303.7 59.6L306.8 59.0L309.8 57.9L312.9 57.3L315.9 56.5L319.0 55.6L322.0 55.0L325.1 54.1L328.1 53.6L331.2 52.5L334.2 51.9L337.3 51.0L340.3 50.0L343.4 49.6L346.4 48.7L349.5 47.6L352.5 47.1L355.6 46.6L358.6 53.7L361.7 58.0L364.7 58.3L367.8 58.2L370.8 58.4L373.9 58.4L376.9 58.5L380.0 58.4L383.0 58.4L386.1 58.1L389.1 58.5L392.2 58.3L395.2 58.5L398.3 58.2L401.3 58.6L404.4 58.2L407.4 58.5L410.5 58.3"/>
-  <text x="0" y="148" class="h">B. Command voltage (mV), two versions</text>
+  <text x="0" y="148" class="h">B. Command voltage (mV): the protocol, and NeuroConv's version</text>
   <text x="41" y="187" text-anchor="end">−70</text><text x="41" y="245" text-anchor="end">−80</text>
   <path class="grid" d="M46 183.4H412M46 240.6H412"/>
   <path class="nc" d="M46.0 183.4H51.6V240.6H204.1V183.4H412.0"/><path class="hdr" d="M47.5 183.4L50.6 183.4L53.6 184.1L56.7 185.3L59.7 186.4L62.8 187.6L65.8 188.7L68.9 189.9L71.9 191.0L75.0 192.2L78.0 193.3L81.1 194.4L84.1 195.6L87.2 196.7L90.2 197.9L93.3 199.0L96.3 200.2L99.4 201.3L102.4 202.4L105.5 203.6L108.5 204.7L111.6 205.9L114.6 207.0L117.7 208.2L120.7 209.3L123.8 210.5L126.8 211.6L129.9 212.7L132.9 213.9L136.0 215.0L139.0 216.2L142.1 217.3L145.1 218.5L148.2 219.6L151.2 220.8L154.3 221.9L157.3 223.0L160.4 224.2L163.4 225.3L166.5 226.5L169.5 227.6L172.6 228.8L175.6 229.9L178.7 231.0L181.7 232.2L184.8 233.3L187.8 234.5L190.9 235.6L193.9 236.8L197.0 237.9L200.0 239.1L203.1 240.2L206.1 239.9L209.2 238.7L212.2 237.6L215.3 236.4L218.3 235.3L221.4 234.1L224.4 233.0L227.5 231.8L230.5 230.7L233.6 229.6L236.6 228.4L239.7 227.3L242.7 226.1L245.8 225.0L248.8 223.8L251.9 222.7L254.9 221.6L258.0 220.4L261.0 219.3L264.1 218.1L267.1 217.0L270.2 215.8L273.2 214.7L276.3 213.5L279.3 212.4L282.4 211.3L285.4 210.1L288.5 209.0L291.5 207.8L294.6 206.7L297.6 205.5L300.7 204.4L303.7 203.2L306.8 202.1L309.8 201.0L312.9 199.8L315.9 198.7L319.0 197.5L322.0 196.4L325.1 195.2L328.1 194.1L331.2 193.0L334.2 191.8L337.3 190.7L340.3 189.5L343.4 188.4L346.4 187.2L349.5 186.1L352.5 184.9L355.6 183.8L358.6 183.4L361.7 183.4L364.7 183.4L367.8 183.4L370.8 183.4L373.9 183.4L376.9 183.4L380.0 183.4L383.0 183.4L386.1 183.4L389.1 183.4L392.2 183.4L395.2 183.4L398.3 183.4L401.3 183.4L404.4 183.4L407.4 183.4L410.5 183.4"/>
   <text x="306" y="222" class="hdr-t">ramp in the protocol</text><text x="58" y="258" class="nc-t">drawn by NeuroConv</text>
   <text x="46" y="280">0</text><text x="229" y="294" text-anchor="middle">Time (ms)</text><text x="412" y="280" text-anchor="end">120</text>
 </svg>
-<figcaption class="sub">The current slopes, so the voltage was ramping; flat steps would give a flat current. Model cell, <code>model_vc_ramp.abf</code>, mean of 50 sweeps. Ramp as read by pyABF, another ABF reader.</figcaption>
+<figcaption class="sub">The current slopes for the whole 50 ms, so the voltage was ramping; after a step it would settle and stay flat. nwb-roundtrip draws neither line: it writes the ramp's settings. Model cell, <code>model_vc_ramp.abf</code>, mean of 50 sweeps; ramp as read by pyABF, another ABF reader.</figcaption>
 </figure>
 <div>
 <table class="checks score">
-  <thead><tr><th>Stimuli in the protocols</th><th>NeuroConv</th><th>nwb-roundtrip</th></tr></thead>
+  <thead><tr><th>Stimuli in the ABF 2 protocols</th><th>NeuroConv</th><th>nwb-roundtrip</th></tr></thead>
   <tbody>
-    <tr><th>45 with only steps</th><td>40 right<br>5 wrong</td><td>42 right<br>3 left out</td></tr>
-    <tr><th>20 with ramps</th><td>20 wrong</td><td>20 left out</td></tr>
-    <tr><th>6 with pulse or other trains</th><td>6 wrong</td><td>6 left out</td></tr>
+    <tr><th>45 with only steps</th><td><span class="ok">40 right</span><br><span class="flag">5 wrong</span></td><td><span class="ok">42 right</span><br>3 left out</td></tr>
+    <tr><th>20 with ramps</th><td class="flag">20 wrong</td><td>20 left out</td></tr>
+    <tr><th>6 with pulse or other trains</th><td class="flag">6 wrong</td><td>6 left out</td></tr>
   </tbody>
 </table>
-<p class="sub">Right means it matches pyABF, whose rules for steps this tool follows. Three step protocols took their levels from a Clampex user list, which pyABF ignores too. There the files recorded the real command: in one sweep it was +179 mV, and NeuroConv drew −80 mV.</p>
+<p class="sub">These are counts of stimuli, not files; a file can have several. Not shown: 19 outputs with nothing to draw (NeuroConv right on 18) and 4 that came from a stimulus file.</p>
+<p class="sub">Right means it matches pyABF, whose rules for steps this tool follows. Of NeuroConv's five wrong, two miss a setting that holds the last level between sweeps. In the other three a Clampex user list set the levels. pyABF ignores that list too, so we compared with the command those files recorded: in one sweep +179 mV, where NeuroConv drew −80 mV.</p>
+<p>The fault is in Neo, the library NeuroConv reads ABF files with, and <a href="https://github.com/NeuralEnsemble/python-neo/pull/1963">a fix has been proposed</a>. <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/neuroconv-comparison.md">The full comparison, and how to repeat it</a></p>
 </div>
 </div>
-<p>The fault is in Neo, the library NeuroConv reads ABF files with, and <a href="https://github.com/NeuralEnsemble/python-neo/pull/1963">a fix has been proposed</a>. Where this tool can't work out a stimulus, it writes the protocol's settings and no trace. <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/neuroconv-comparison.md">The full comparison, and how to repeat it</a></p>
+
+<h3>When another tool is the better choice</h3>
+<div class="card claim"><p><strong>Use <a href="https://neuroconv.readthedocs.io">NeuroConv</a></strong> if your recordings are ABF files, you work in Python, and you want sweeps grouped by repeat and condition, or combined with imaging or behavior.</p>
+<p><strong>Try <a href="https://github.com/byte-physics/x-to-nwb">x-to-nwb</a></strong> if you need an ABF ramp or train, or PatchMaster steps, as a stimulus trace now. By its source code, it stops on PatchMaster files with leak or averaged traces, and starts every PatchMaster ramp at 0. It is from 2020, and the packages it requires point to Python 3.8 or older.</p></div>
 
 <h3>Side by side</h3>
 <div class="tablewrap">
 <table class="checks compare">
   <thead><tr><th></th><th>nwb-roundtrip</th><th>NeuroConv</th><th>NWB GUIDE</th><th>x-to-nwb</th></tr></thead>
   <tbody>
-    <tr><th>PatchMaster <code>.dat</code></th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv">No</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb" class="ok">Yes, version 2x90</td></tr>
+    <tr><th>PatchMaster <code>.dat</code></th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv">No</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb" class="ok">Yes, PatchMaster 2x90</td></tr>
     <tr><th>Clampex <code>.abf</code></th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb" class="ok">Yes</td></tr>
     <tr><th>How you run it</th><td data-t="nwb-roundtrip" class="ok">This page, or command line</td><td data-t="NeuroConv">Python</td><td data-t="NWB GUIDE" class="ok">Desktop app</td><td data-t="x-to-nwb">Command line</td></tr>
     <tr><th>Original file kept inside</th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv">No</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb">No</td></tr>
-    <tr><th>Stimulus trace, PatchMaster</th><td data-t="nwb-roundtrip">Not yet</td><td data-t="NeuroConv">Can't read the file</td><td data-t="NWB GUIDE">Can't read the file</td><td data-t="x-to-nwb" class="ok">Yes</td></tr>
-    <tr><th>Stimulus trace, ABF</th><td data-t="nwb-roundtrip">Steps</td><td data-t="NeuroConv">Steps (ABF 2); ramps and trains come out wrong</td><td data-t="NWB GUIDE">Can't read the file</td><td data-t="x-to-nwb" class="ok">Steps and ramps</td></tr>
-    <tr><th>Uses a command you recorded</th><td data-t="nwb-roundtrip" class="ok">Yes, links it</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE">Can't read the file</td><td data-t="x-to-nwb">Not checked</td></tr>
+    <tr><th>Stimulus trace, PatchMaster</th><td data-t="nwb-roundtrip">Not yet</td><td data-t="NeuroConv">Can't read the file</td><td data-t="NWB GUIDE">Can't read the file</td><td data-t="x-to-nwb">Steps; ramps start at 0</td></tr>
+    <tr><th>Stimulus trace, ABF</th><td data-t="nwb-roundtrip">Steps</td><td data-t="NeuroConv">Steps (ABF 2); ramps and trains come out wrong</td><td data-t="NWB GUIDE">Can't read the file</td><td data-t="x-to-nwb" class="ok">Steps, ramps and trains</td></tr>
+    <tr><th>Uses a command you recorded</th><td data-t="nwb-roundtrip" class="ok">Yes</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE">Can't read the file</td><td data-t="x-to-nwb">ABF 1 only</td></tr>
     <tr><th>Groups sweeps by repeat and condition</th><td data-t="nwb-roundtrip">No</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE">No</td><td data-t="x-to-nwb">No</td></tr>
     <tr><th>Combines with imaging or behavior</th><td data-t="nwb-roundtrip">No</td><td data-t="NeuroConv" class="ok">Yes</td><td data-t="NWB GUIDE" class="ok">Yes</td><td data-t="x-to-nwb">No</td></tr>
     <tr><th>Latest release</th><td data-t="nwb-roundtrip">December 2026</td><td data-t="NeuroConv">December 2026</td><td data-t="NWB GUIDE">March 2026</td><td data-t="x-to-nwb">December 2020</td></tr>
   </tbody>
 </table>
 </div>
-<p class="sub">We ran nwb-roundtrip and NeuroConv. We did not run the other two: the entries for <a href="https://github.com/NeurodataWithoutBorders/nwb-guide">NWB GUIDE</a> and <a href="https://github.com/byte-physics/x-to-nwb">x-to-nwb</a> come from their documentation and source. <a href="https://github.com/ZeitgeberH/patchview">PatchView</a>, a free analysis program, can also export PatchMaster sweeps to NWB; we have not run it.</p>
+<p class="sub">As of January 1, 2027. We ran NeuroConv for its samples and stimuli. Its other entries, and those for <a href="https://github.com/NeurodataWithoutBorders/nwb-guide">NWB GUIDE</a> and x-to-nwb, come from their documentation and source. <a href="https://github.com/ZeitgeberH/patchview">PatchView</a>, a free analysis program, also exports PatchMaster current-clamp sweeps to NWB with their stimulus; we have not run it.</p>
 
 <h2 id="works">Will it work on my recordings?</h2>
 <p class="card"><strong>Your recorded sweeps convert whatever protocol you ran</strong>: steps, ramps, trains or gap-free, in voltage clamp or current clamp.</p>
 <div class="tablewrap">
 <table class="checks">
   <tbody>
-    <tr><th class="ok">Yes</th><td>Clampex ABF 1 and ABF 2 files. PatchMaster files, including PatchMaster Next 1.0 and 1.5.</td></tr>
-    <tr><th class="flag">Not yet</th><td>PatchMaster Next 1.6 and later, which save a new format. We have found no description of it from HEKA, and no file to test.</td></tr>
-    <tr><th>Untested</th><td>PatchMaster Next 1.1 to 1.4, and PatchMaster files from old (PowerPC) Macs: we have found none to try. Files over about 2 GB.</td></tr>
+    <tr><th class="ok">Yes</th><td>PatchMaster files: versions 2x73 (2013) to 2x91 (2021) were tested, and PatchMaster Next 1.0 and 1.5. Clampex ABF 1 and ABF 2 files.</td></tr>
+    <tr><th class="flag">Not yet</th><td>PatchMaster Next 1.6 and later, which save a new format. We have found no description of it from HEKA, and no file to test. If Next converted an older recording, try the backup copy it made. Files over about 2 GB are too big for this page.</td></tr>
+    <tr><th>Untested</th><td>PatchMaster Next 1.1 to 1.4, files from old (PowerPC) Macs, and files with interleaved channels: we have found none to try.</td></tr>
   </tbody>
 </table>
 </div>
@@ -236,53 +241,53 @@
 <table class="checks gets">
   <thead><tr><th>Your recording</th><th>Recorded sweeps</th><th>Stimulus trace</th></tr></thead>
   <tbody>
-    <tr><th>ABF, steps</th><td class="ok">Yes</td><td><span class="ok">Yes</span>, unless a user list or alternating outputs set the levels</td></tr>
+    <tr><th>PatchMaster, any protocol</th><td class="ok">Yes</td><td>Not yet. The settings are kept, but only inside the stored original.</td></tr>
+    <tr><th>ABF, steps</th><td class="ok">Yes</td><td><span class="ok">Yes</span>, unless the protocol used a user list or alternating outputs</td></tr>
     <tr><th>ABF, ramps and trains</th><td class="ok">Yes</td><td>Not yet. The protocol's settings are written out.</td></tr>
-    <tr><th>PatchMaster, any protocol</th><td class="ok">Yes</td><td>Not yet. The settings are in the original stored inside.</td></tr>
   </tbody>
 </table>
 </div>
-<p>If you recorded the command on a channel of its own, that recording is there too, whatever the protocol. Where there is no stimulus trace, describe the protocol in your dataset, for example: 500 ms steps, −20 to +100 pA in 10 pA increments.</p>
+<p>If you recorded the command on a channel of its own, that recording is there too, whatever the protocol. Where there is no stimulus trace, describe the protocol in your dataset's description, for example: 500 ms steps, −20 to +100 pA in 10 pA increments.</p>
 
 <h3>What it will ask you</h3>
-<p>Recordings don't store everything NWB wants. It asks which time zone the rig was in; for ABF, which stimulus went with which channel (you can leave them unpaired); and, for a few files, the recording date.</p>
+<p>Recordings don't store everything NWB wants, so the page asks. Always: the rig's time zone. For some ABF files: which stimulus went with which channel. If you're not sure, leave them unpaired; the recorded sweeps are the same either way. For a few files: the recording date.</p>
 
-<h3>Reading the numbers</h3>
-<ul>
-  <li><strong>Before you share PatchMaster recordings</strong>, compare a few sweeps with PatchMaster's own display. In our tests a few traces did not match what PatchMaster had stored about them (<a href="#checked">details</a>).</li>
-  <li><strong>PatchMaster's zero offset</strong> is written beside the data, not subtracted. If PatchMaster subtracts it on your screen, its values will differ from these by that constant.</li>
-  <li><strong>Leak subtraction</strong> is as PatchMaster saved it: a trace recorded with leak pulses is already subtracted, and the file says so.</li>
-  <li><strong>Bridge balance</strong> in PatchMaster files is our assumption from HEKA's manual, and x-to-nwb reads it differently. The amplifier applied it during the recording, so don't correct the voltages for it again.</li>
-</ul>
 <p class="sub"><a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/status.md">Everything that is and isn't done, in detail</a></p>
 
 <h2 id="checked">What was checked</h2>
 <div class="tablewrap">
 <table class="checks">
-  <thead><tr><th>Recordings</th><th>Original came back exactly</th></tr></thead>
+  <thead><tr><th>Recordings</th><th>Original came back exactly</th><th>Numbers in the NWB file</th></tr></thead>
   <tbody>
-    <tr><td>Public ABF files, from the <a href="https://github.com/swharden/pyABF">pyABF</a> project</td><td class="ok">83 of 83</td></tr>
-    <tr><td>Public PatchMaster files: <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-zenodo-patchmaster.md">26 from two laboratories</a> and <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-public-patchmaster.md">6 others</a></td><td><span class="ok">30 of 32</span><br><span class="sub">The other two were published without a companion file they need.</span></td></tr>
-    <tr><td>PatchMaster recordings from one laboratory computer, 2013 to 2021 versions (not public; run with an early version of this tool)</td><td class="ok">166 of 166</td></tr>
+    <tr><td>Public PatchMaster files: <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-zenodo-patchmaster.md">26 from two laboratories</a> and <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/demonstration-public-patchmaster.md">6 others</a></td><td><span class="ok">30 of 32</span><br><span class="sub">The other two were published without a companion file they need.</span></td><td><span class="ok">28 of 30 files match</span> the limits PatchMaster stored<br><span class="flag">2 do not</span> (below)</td></tr>
+    <tr><td>Public ABF files, from the <a href="https://github.com/swharden/pyABF">pyABF</a> project</td><td class="ok">83 of 83</td><td><span class="ok">83 of 83 match</span> pyABF and Neo, two other readers</td></tr>
+    <tr><td>PatchMaster recordings from one laboratory computer, 2013 to 2021 versions (not public; run with version 0.1.1)</td><td class="ok">166 of 166</td><td>Not checked</td></tr>
   </tbody>
 </table>
 </div>
-<p>The tool repeats that check on every file it converts, including yours, before it tells you it is done.</p>
-<p>Getting the original back doesn't prove that the numbers in the NWB file are right, so those were checked separately:</p>
+<p>The tool repeats the first check, that the original comes back, on every file it converts, including yours, before it tells you it is done.</p>
+<p>Getting the original back doesn't prove that the numbers are right, so those were checked separately. PatchMaster saves the smallest and largest value of each trace, and we compared ours with those.</p>
 <ul>
-  <li><strong>ABF:</strong> every sample in the 83 files agrees with two other readers, pyABF and Neo.</li>
-  <li><strong>PatchMaster:</strong> PatchMaster saves the smallest and largest value of each trace, so we compared ours with those. In the public files 6,707 of 6,748 traces match. <strong>41 do not</strong>: 38 are in one of HEKA's demonstration files, off by up to 64 mV or more than 100 pA. We don't yet know which is right, and have not compared another program's reading.</li>
-  <li><strong>NWB and DANDI:</strong> the files made from the 83 ABF and 30 PatchMaster recordings pass NWB's validator. With the animal's details added, the four files we tried had nothing in NWB Inspector's DANDI checks that blocks an upload. We have not yet published a dataset on DANDI with it.</li>
+  <li><strong>The two PatchMaster files that don't match.</strong> In one of HEKA's demonstration files, <code>Evoked_APs.dat</code>, none of the 38 traces do. Its current comes out about 33 times smaller than the file's own protocol and stored limits say, because the scale factor in the file doesn't agree with them. Its voltage differs by up to 64 mV, and we don't know why. In the other file, 3 traces differ slightly.</li>
+  <li><strong>NWB and DANDI:</strong> the files made from the 83 ABF and 30 PatchMaster recordings pass NWB's validator. With the animal's details added, the four we tried (two ABF, one PatchMaster, one simulated) had nothing in NWB Inspector's DANDI checks that blocks an upload. We have not yet published a dataset on DANDI with it.</li>
+</ul>
+
+<h3>Before you share PatchMaster recordings</h3>
+<ul>
+  <li><strong>Compare a few sweeps</strong> with PatchMaster's own display.</li>
+  <li><strong>Zero offset</strong> is written beside the data, not subtracted. If PatchMaster subtracts it on your screen, the values there will differ from the NWB file's by that constant.</li>
+  <li><strong>Leak subtraction</strong> is as PatchMaster saved it: a trace recorded with leak pulses is already subtracted, and the file says so.</li>
+  <li><strong>Bridge balance:</strong> the amplifier applied it during the recording, so don't correct the voltages again. The value we write is our reading of HEKA's manual; x-to-nwb reads it differently, so check it against your notes.</li>
 </ul>
 <p><strong>This is an early version</strong>, and no one outside the project has reviewed it. <a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/docs/validation.md">The full record</a> says how each check was run.</p>
 
 <h2 id="many">For DANDI, or for many files: the command line</h2>
-<p>DANDI requires the animal's ID, species, sex and age, and recommends a cell ID. The command line adds them, and converts many recordings at once (the cell ID one recording at a time). You need <a href="https://git-scm.com">Git</a> and <a href="https://nodejs.org">Node</a> 24 or later, both free. Type these in Terminal on a Mac, or PowerShell on Windows.</p>
+<p>DANDI requires the animal's ID, species, sex and age, and recommends a cell ID. The command line adds them, and converts many recordings at once. (Give cell IDs one recording at a time.) You need <a href="https://git-scm.com">Git</a> and <a href="https://nodejs.org">Node</a> 24 or later, both free. Type these in Terminal on a Mac, or PowerShell on Windows, with your own file names and details where the capitals are.</p>
 <pre><code>git clone https://github.com/syncytium2/nwb-roundtrip
 cd nwb-roundtrip
 npm install
 
-# what will this file need from you?
+# what will this file need from you? (dragging a file into the window types its location)
 node src/cli.ts scan RECORDING.dat
 
 # convert; the time zone is where the rig was, and P60D means 60 days old
@@ -402,6 +407,11 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       row(dd, "Not samples", bytes(o.otherBytes) + ": " + o.residualNote);
       row(dl, "Parts", o.companions.map(function (c) { return c.name + " (" + bytes(c.size) + ")"; }).join(", "));
       row(dl, "Files ignored", o.notTaken.join(", "));
+      // a file cut short converts as it is: said first and plainly, or a person shares a damaged copy
+      var held = /header counts (\d+) samples and the file holds (\d+)/.exec(o.summary), short = held
+        ? "This file is cut short: it holds " + Math.floor(100 * held[2] / held[1]) + "% of the samples its header counts. Look for a whole copy. What is here was converted."
+        : /cut short/.test(o.summary) ? "The end of this file is missing, after its samples. Look for a whole copy. What is here was converted." : "";
+      if (short) a.insertBefore(el("p", "bad", short), a.childNodes[1]);
       var know = o.acceptedAsIs.filter(function (t) { return o.summary.indexOf(t) < 0; }), undrawn = know.some(function (t) { return /no command waveform/.test(t); });
       row(dl, "To know", know.filter(function (t) { return !/no command waveform/.test(t); }).concat(undrawn ? ["No stimulus trace was drawn for this protocol. Its settings are in the file."] : []).join("; "));
       row(dd, "Stimulus", know.filter(function (t) { return /no command waveform/.test(t); }).join("; "));
@@ -435,7 +445,9 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       how.appendChild(strip(x.strip, "Every byte put back, first to last")); b.appendChild(how);
       r.rebuilt.forEach(function (f) { b.appendChild(download(f.name, f.bytes)); });
       if (!demo) source.textContent = "Your recording, converted in this page.";
-      say(demo ? "" : "Done: " + o.name + " is converted, and the original comes back out of it exactly. Nothing was uploaded.");
+      if (demo || !x.same) say("");
+      else if (short) say(short, true);
+      else say("Done: " + o.name + " is converted, and the original comes back out of it exactly. Nothing was uploaded.");
     }
     function questions(r, files) {
       var a = fresh(panels.original, "The recording");
@@ -443,7 +455,8 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       var form = el("form", "ask"), fields = {};
       form.appendChild(el("p", "", "Your recording doesn't store the following. Please fill it in, then convert."));
       r.questions.forEach(function (q) {
-        var lab = el("label"); lab.appendChild(el("p", "", q.says));
+        var lab = el("label");
+        lab.appendChild(el("p", "", /^The file does not say which recorded channel/.test(q.says) ? "The file doesn't say which stimulus went with which recorded channel. If you're not sure, leave them unpaired: the recorded sweeps are the same either way." : q.says.replace(" It is not guessed.", "")));
         var input;
         if (q.flag === "no-time-zone") {
           input = el("select");
@@ -479,6 +492,18 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       source.textContent = "Your recording. Answer below to convert it.";
       say("");
     }
+    // nothing was made: why, in plain words, where the recording would have been; the converter's own words under Details
+    function refuse(names, message, many) {
+      var name = names.join(", "), odd = /past end of|signature is/.test(message);
+      source.textContent = "Nothing was converted. Your files were not changed.";
+      say("");
+      var p = fresh(panels.original, "The recording"), why = el("p", "", odd ? name + " doesn't look like a complete " + (/\.abf$/i.test(name) ? "Clampex" : "PatchMaster") + " recording." : message);
+      p.appendChild(el("div", "file", name));
+      p.appendChild(why);
+      if (many) { var to = el("a", "", "the command line"); to.href = "#many"; why.appendChild(document.createTextNode(" For many, use ")); why.appendChild(to); why.appendChild(document.createTextNode(".")); }
+      if (odd) { var d = el("details"); d.appendChild(el("summary", "sub", "Details")); d.appendChild(el("p", "sub", message)); p.appendChild(d); }
+      waiting("No file.");
+    }
     function run(files, answers, demo) {
       if (!worker) {
         try { worker = new Worker("/convert.js", { type: "module" }); }
@@ -492,16 +517,7 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
           else if (r.kind === "done") show(r, current.demo);
           else {
             if (current.demo) { say(r.message, true); return; }
-            // a file that is not what its name says: said in plain words, the converter's own under Details
-            var name = current.files.map(function (f) { return f.name; }).join(", ");
-            var odd = /past end of|signature is/.test(r.message);
-            source.textContent = "This recording was not converted. Your file was not changed.";
-            say("");
-            var refused = fresh(panels.original, "The recording");
-            refused.appendChild(el("div", "file", name));
-            refused.appendChild(el("p", "", odd ? name + " doesn't look like a complete " + (/\.abf$/i.test(name) ? "Clampex" : "PatchMaster") + " recording." : r.message));
-            if (odd) { var why = el("details"); why.appendChild(el("summary", "sub", "Details")); why.appendChild(el("p", "sub", r.message)); refused.appendChild(why); }
-            waiting("No file.");
+            refuse(current.files.map(function (f) { return f.name; }), r.message);
           }
         };
       }
@@ -514,7 +530,10 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       pick.value = "";
       if (!chosen.length) return;
       var total = chosen.reduce(function (n, f) { return n + f.size; }, 0);
-      if (total > 2e9) { say("Files over about 2 GB are not converted yet.", true); return; }
+      var names = chosen.map(function (f) { return f.name; }), recordings = names.filter(function (n) { return /\.(dat|abf)$/i.test(n); });
+      asked += 1; // an answer still on its way is for the files before these
+      if (recordings.length > 1) { refuse(names, "This page converts one recording at a time. Choose one of these.", true); return; }
+      if (total > 2e9) { refuse(names, "This page doesn't take files over about 2 GB. The command line might; we haven't tried one that large."); return; }
       source.textContent = "Your recording.";
       say("Reading " + chosen.map(function (f) { return f.name; }).join(", ") + "…");
       waiting("Waiting for the conversion.");

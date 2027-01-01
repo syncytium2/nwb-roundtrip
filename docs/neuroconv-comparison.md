@@ -52,7 +52,7 @@ decide:
   on a channel of its own, and it follows the list. In the second sweep of `171117_HFMixFRET.abf` the list says +180 mV, the
   recorded command is +179 mV, and NeuroConv's stimulus is -80 mV. At most the two are 259 mV, 56 mV and 52 pA apart.
 - **A ramp.** In `model_vc_ramp.abf` (a model cell in voltage clamp, protocol "Cm ramp") the recorded current jumps and then
-  slopes, as a capacitance and a resistance answer a ramp; a flat step would give a flat current. The page draws it.
+  slopes for the whole ramp, as a capacitance and a resistance answer one; after a step it would settle and stay flat. The page draws it.
 
 ## What nwb-roundtrip does with the same files
 
@@ -66,6 +66,22 @@ NWB's own field; the amplifier's gain is in the series' comments, not in a field
 
 - Anything about PatchMaster files: NeuroConv lists no interface for them.
 - NeuroConv's other interface for tags (`AxonEventsInterface`) and its tables for repeats and conditions were not run.
-- x-to-nwb, NWB GUIDE and PatchView were not run. What the page says of the first two is from their documentation and source, read on
-  2027-01-01: NWB GUIDE's [list of interfaces](https://github.com/NeurodataWithoutBorders/nwb-guide/blob/main/src/supported_interfaces.json)
-  has none for ABF or PatchMaster; x-to-nwb 0.2.2 ([December 2020](https://pypi.org/project/x-to-nwb/)) writes the stimulus of both.
+- x-to-nwb, NWB GUIDE and PatchView were not run.
+
+## Where the page's side-by-side table comes from
+
+Read on 2027-01-01. Only the samples and stimuli of NeuroConv were run.
+
+- **NeuroConv 0.11.0** (December 17, 2026): its installed source and documentation. `AxonIntracellularInterface` takes a recorded
+  command (`stimulus_channel_name`) and pairs it with the response, and groups sweeps by `repetition` and `condition`. It has no
+  interface for PatchMaster; [a developer writes that one is being worked on](https://github.com/catalystneuro/neuroconv/issues/2289).
+- **NWB GUIDE 1.1.0** (March 2026): its [list of interfaces](https://github.com/NeurodataWithoutBorders/nwb-guide/blob/main/src/supported_interfaces.json)
+  has none for ABF or PatchMaster.
+- **[x-to-nwb](https://github.com/byte-physics/x-to-nwb) 0.2.2** ([December 2020](https://pypi.org/project/x-to-nwb/)). Its README says
+  "Patchmaster version 2x90". For ABF it writes pyABF's command, so ramps, trains and stimulus files are drawn, and user lists are
+  not applied; it takes a recorded command for ABF 1 only (`--stimulusChannelName`). For PatchMaster (`DatConverter.py`,
+  `hr_stimsetgenerator.py`, `hr_segments.py`) it stops on leak traces and averaged traces, makes no stimulus when more than one output
+  is used, and draws a ramp from 0, where HEKA's manual has it start at the level before. It requires h5py below 3, whose last release, 2.10.0, has
+  ready-made builds up to Python 3.8; that it will not install on a later Python is inferred, not tried. It writes no tables for repeats or conditions.
+- **[PatchView](https://github.com/ZeitgeberH/patchview)**: its README and `PVdat2NWB.py`.
+- **DANDI's upload program** leaves out files it does not recognize, outside BIDS datasets, unless given `--allow-any-path`.

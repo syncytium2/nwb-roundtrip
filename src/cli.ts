@@ -21,12 +21,21 @@ import { residualRanges } from "./byteMap.ts";
 import { OFFSET, START, acceptedAsIs, describePairs, isTimeZone, layouts, report as scanReport, resolve as settle, scan, type FileFacts, type LayoutFix, type Scanned } from "./batch.ts";
 import { canPair, layoutOf, type Pair } from "./pairing.ts";
 import { companionsBeside } from "./companions.ts";
+import { limitWarning, warningText, type LimitCheck } from "./limits.ts";
 import { exportAbf, type ExportChoices } from "./exportAbf.ts";
 import { readIcephys } from "./nwbRead.ts";
 import { nwbToOriginal, planOf, sha256, toNwb, TOOL, VERSION } from "./nwb.ts";
 
 /** How a report names a format. */
 const FORMAT_NAMES: Record<string, string> = { abf1: "ABF 1", abf2: "ABF 2", "patchmaster-bundle": "PatchMaster, one `.dat`", "patchmaster-unbundled": "PatchMaster, separate files" };
+
+/** What is said of a PatchMaster file's numbers: that they have the limits the file stores, or the warning that some do not. */
+function numbers(c: LimitCheck | undefined): string[] {
+  const w = limitWarning(c);
+  if (w) return [`WARNING: ${warningText(w)}`];
+  if (!c) return [];
+  return [c.compared ? `numbers: ${c.compared === 1 ? "the 1 trace" : `all ${c.compared} traces`} that could be compared ${c.compared === 1 ? "has" : "have"} the smallest and largest values PatchMaster stored${c.none ? `; ${c.none} could not be compared` : ""}` : "numbers: not checked, because PatchMaster stored no smallest and largest values to compare with"];
+}
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -196,6 +205,7 @@ if (command === "export") {
       for (const [k, n] of kinds) console.log(`    ${n} x ${k}`);
       if (plan.stimulus?.length) console.log(`  ${plan.stimulus.length} command series made from the epoch table`);
       for (const a of plan.annotations ?? []) console.log(`  ${a.times.length} tag(s)`);
+      for (const n of numbers(plan.limits)) console.log(`  ${n}`);
       for (const c of beside.companions) console.log(`  with it, kept whole: ${c.name}, ${c.bytes.byteLength} bytes`);
       for (const n of beside.notTaken) console.log(`  not taken (not a part of a PatchMaster recording): ${n}`);
     } catch (e) {
@@ -235,6 +245,8 @@ if (command === "export") {
       residualRanges(bytes.byteLength, plan.series.map((s) => s.segment));
       fact.start = plan.start;
       fact.acceptedAsIs = acceptedAsIs(plan);
+      const w = limitWarning(plan.limits);
+      if (w) fact.warning = warningText(w);
       if (canPair(plan.pairing)) [fact.pairingFacts, fact.layout] = [plan.pairing, layoutOf(plan.pairing)];
     } catch (e) {
       fact.error = (e as Error).message;
@@ -310,6 +322,7 @@ if (command === "export") {
       else if (start !== undefined) console.log(`  --start was not used: the file says it began ${conv.start}`);
       console.log(`  ${conv.series} series, ${conv.samples} samples; ${conv.residualBytes} bytes of headers and the rest kept verbatim`);
       for (const a of scanned[i].acceptedAsIs) console.log(`  to know: ${a}`);
+      for (const n of numbers(conv.limits)) console.log(`  ${n}`);
       const given = [subject.id && "subject ID", subject.species && "species", subject.sex && "sex", subject.age && "age", cellIds && "cell ID"].filter(Boolean);
       console.log(given.length ? `  written as given: ${given.join(", ")}` : `  no subject or cell ID given: none is written (DANDI asks for both)`);
       console.log(`  original ${mb(bytes.byteLength)}, NWB ${mb(conv.nwbBytes)}`);
@@ -396,6 +409,7 @@ if (command === "export") {
       if (!same) failed++;
       console.log(`${same ? "ok   " : "FAIL "} ${file}: ${r.format}, ${r.series} series, ${mb(bytes.byteLength)}, ${same ? "identical after the round trip" : "NOT identical"} (SHA-256 ${before.slice(0, 16)}… -> ${after.slice(0, 16)}…)`);
       for (const a of r.remarks) console.log(`      to know: ${a}`);
+      if (limitWarning(r.limits)) for (const n of numbers(r.limits)) console.log(`      ${n}`);
       row = `| ${basename(file)}${companions.length ? ` with ${companions.map((c) => c.name).join(", ")} (each compared)` : ""} | ${same ? "identical" : `**DIFFERENT**: \`${after}\``} | ${FORMAT_NAMES[r.format] ?? r.format} | ${bytes.byteLength} | ${r.series} | ${((100 * r.sampleBytes) / bytes.byteLength).toFixed(1)}% | \`${before}\` |`;
     } catch (e) {
       failed++;

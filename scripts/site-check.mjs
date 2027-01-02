@@ -176,7 +176,7 @@ try {
       await form.waitFor({ timeout: 60000 });
       for (const select of await form.locator("select").all()) await select.selectOption((await select.locator('option[value="unpaired"]').count()) ? "unpaired" : "UTC");
       await form.locator("button").click();
-      await page.locator("#flow-status", { hasText: "Done" }).waitFor({ timeout: 120000 });
+      await page.locator("#flow-status", { hasText: "converted" }).waitFor({ timeout: 120000 });
       await identical(page);
       await labelsFit(page);
       console.log(`in the page: ${basename(recording)} identical, SHA-256 ${await page.locator("#p-rebuilt .hash").last().textContent()}`);

@@ -30,9 +30,11 @@ An NWB series' `conversion` is the scale PatchMaster stores with the trace.
   trace. Of the 6,796 traces in the 30 public files, 6,707 have those limits in the NWB file to one part in a thousand, 48 have
   none stored, and 41 differ: all 38 of `Evoked_APs.dat`, by up to 64 mV, and 3 of `Nov2317A.dat`. In `Evoked_APs.dat` the file
   disagrees with itself about the current: its protocol holds at -140 pA and steps to 100 pA, the limits stored are about -138 to
-  99 pA, and its samples times the scale stored with the trace are about -2 to 5 pA. The span is some 33 times smaller, but the
-  low end is 73 times and the high end 18 times, and the samples drift by 15 counts over the 19 sweeps while the limits stay
-  the same, so a wrong scale alone does not explain it. Why, we do not know; its numbers are not to be relied on. Nor do we know why its voltage differs.
+  99 pA, and its samples times the scale stored with the trace are about -2 to 5 pA. The scale looks right: all 76 limits
+  are whole digitizer steps of it. But no stretch of the file holds samples with those limits, so the samples PatchMaster
+  measured are not in the file. What was done to them it does not say, and its numbers are not to be relied on. From 0.8.0 the
+  converter makes this comparison on every PatchMaster file and warns when it fails
+  ([the decision](adr/2027-01-01-dc58-a-patchmaster-file-whose-numbers-disagree-with-the-limits-it.md)).
 - **Our own tests** put scales and samples of our choosing into the simulated recording (voltage clamp, current clamp, and 16-bit,
   32-bit integer and 32-bit float samples). They test the arithmetic, not what the scale means in a real recording.
 - **No other reader's numbers have been compared.** Public readers exist (pyHEKA and others) and have not been run.

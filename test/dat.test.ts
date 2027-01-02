@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import h5wasm from "h5wasm/node";
 import { bufferSource } from "../src/bytes.ts";
 import { datSeries, planDat } from "../src/dat.ts";
+import { limitWarning, warningText } from "../src/limits.ts";
 import { openHeka, readTrace } from "../src/heka.ts";
 import { datToNwb, nwbToOriginal, sha256 } from "../src/nwb.ts";
 
@@ -144,6 +145,55 @@ describe("PatchMaster samples in SI units, on recordings altered by hand", () =>
     const b = await samplesOf(whole, "int32", 3);
     expect(b.dtype).toBe("<i");
     close(b.values, [7e-11, -1.23456e-10, 1e-15]);
+  });
+});
+
+describe("the samples against the limits PatchMaster stored (TrYmin at 224, TrYmax at 232)", () => {
+  const altered = async (change: (v: DataView, at: number, file: Uint8Array, scale: number) => void) => {
+    const file = new Uint8Array(readFileSync(FIXTURE));
+    const trace = (await planDat(file)).heka.groups[0].series[0].sweeps[0].traces[0];
+    change(new DataView(file.buffer), placeOf(file, trace.record), file, trace.dataScaler);
+    return file;
+  };
+  const planned = async (file: Uint8Array) => datSeries(await planDat(file), file);
+
+  it("says nothing when they agree, and counts what was compared", async () => {
+    for (const name of ["simulated-lp.dat", "simulated-gnrh.dat"]) {
+      const p = await planned(new Uint8Array(readFileSync(join(import.meta.dirname, "../fixtures", name))));
+      expect(p.limits).toEqual({ compared: p.series.length, none: 0, differ: [] });
+      expect(limitWarning(p.limits)).toBeNull();
+      expect(p.notes!.join(" ")).not.toMatch(/WARNING/);
+    }
+  });
+
+  it("other samples than the ones measured: warns, and says the scale looks right", async () => {
+    const file = await altered((v, at, _b, scale) => { v.setFloat64(at + 224, -4000 * scale, true); v.setFloat64(at + 232, 31 * scale, true); });
+    const p = await planned(file), w = limitWarning(p.limits)!;
+    expect(p.limits!.differ.map((m) => [m.name, m.wholeSteps])).toEqual([["g1_s1_sw1_t1", true]]);
+    expect(w.title).toBe("The numbers in 1 of this recording's traces may be wrong");
+    expect(w.what).toMatch(/In 1 of the 2 traces.*group 1, series 1, sweep 1, trace 1/);
+    expect(w.why).toMatch(/scale looks right.*Nothing in the file says which/);
+    expect(p.series[0].comments).toHaveProperty("samples_disagreeWithLimitsStoredByPatchMaster");
+    expect(p.series[1].comments).not.toHaveProperty("samples_disagreeWithLimitsStoredByPatchMaster");
+    // the conversion is the same, nothing is corrected, and the warning goes with the NWB file
+    const out = join(dir, "limits.nwb"), r = await datToNwb(file, out, { name: "limits.dat", utcOffset: "+00:00" });
+    expect(r.rebuiltSha256).toBe(sha256(file));
+    const f = new h5wasm.File(out, "r");
+    try { expect(String((f.get("general/notes") as InstanceType<typeof h5wasm.Dataset>).value)).toContain(`WARNING. ${warningText(w)}`); } finally { f.close(); }
+  });
+
+  it("a wrong scale: warns, and does not say that the scale looks right", async () => {
+    for (const factor of [10, 1.0371]) {
+      const p = await planned(await altered((v, at, _b, scale) => v.setFloat64(at + 72, scale * factor, true))), w = limitWarning(p.limits)!;
+      expect(p.limits!.differ).toHaveLength(1);
+      expect(w.why).toMatch(/the scale may be wrong/);
+      expect(w.why).not.toMatch(/looks right/);
+    }
+  });
+
+  it("no limits stored: nothing to compare with, and no warning", async () => {
+    const p = await planned(await altered((v, at) => { v.setFloat64(at + 224, 0, true); v.setFloat64(at + 232, 0, true); }));
+    expect(p.limits).toEqual({ compared: 1, none: 1, differ: [] });
   });
 });
 

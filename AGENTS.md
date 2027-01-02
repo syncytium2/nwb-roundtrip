@@ -18,6 +18,8 @@ converts nothing itself; keep it that way, so there is one converter.
 - **Never say "lossless" for a format or a kind of file without a round trip run on a real file of that kind.** The
   README's table says what was run and on what. Keep it true, failures included.
 - **Samples are never read as numbers on the way through** (a NaN must keep its bits). They move as bytes.
+- **A PatchMaster file's numbers are checked and never corrected** (`src/limits.ts`): `convert` warns when a trace does not have the
+  smallest and largest values stored for it. Keep its rule the one in `tools/scale_check.py`.
 - **Nothing is guessed.** What the file does not hold (a time zone, a subject) is asked for or left out and said to
   be left out.
 - **Out of scope** (Tony, 2026-12-17): gathering information a recording does not hold, for reproducing an analysis.

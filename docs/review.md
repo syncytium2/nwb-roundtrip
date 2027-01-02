@@ -69,7 +69,8 @@ when they rebuilt, so those runs do not test it. The twelve were also rebuilt by
 - **No other reader has confirmed PatchMaster samples in SI units.** A wrong scale would pass the round trip, the rebuild and
   the validator. What we have is PatchMaster's own word: it stores the smallest and largest value of each trace, and in the 30
   public files 6,707 of 6,796 traces have them in the NWB file too. 48 have none stored. 41 differ: all 38 of `Evoked_APs.dat`,
-  one of HEKA's demonstration files, and 3 of `Nov2317A.dat`, and we do not know why. Other readers exist, among them
+  one of HEKA's demonstration files, and 3 of `Nov2317A.dat`, and what happened to the samples of the first the file does not
+  say. From 0.8.0 the converter makes this comparison itself and warns. Other readers exist, among them
   [pyHEKA](https://github.com/delvendahl/pyHEKA), and we have not run them.
 - **No person outside the project has rebuilt an original.** The readers so far were AI agents (Claude), the same family
   that helped write the tool.
@@ -107,7 +108,7 @@ git clone --depth 1 https://github.com/swharden/pyABF ../pyABF
 node src/cli.ts verify fixtures/simulated-*.dat ../pyABF/data/abfs/*.abf
 ```
 
-`npm test` ends with `113 passed`. `verify` ends with `85 of 85 identical after the round trip`; that count is for pyABF's
+`npm test` ends with `117 passed`. `verify` ends with `85 of 85 identical after the round trip`; that count is for pyABF's
 commit `3ad9cd6f`, and a later one may hold more files. For the checks in Python:
 
 ```

@@ -14,7 +14,7 @@ The NWB file records the original's SHA-256 (a fingerprint of its bytes: equal f
 rebuilds the original from the file it has just written and compares before it reports success. A conversion that cannot be
 reversed exactly is an error, not a warning.
 
-**State, 2026-12-22: version 0.7.2, public and early. No one outside the project has reviewed it yet; a reviewer can
+**State, 2027-01-01: version 0.8.0, public and early. No one outside the project has reviewed it yet; a reviewer can
 start at [docs/review.md](docs/review.md).** See [what is and is not done](#what-is-and-is-not-done) before relying on it: above all,
 PatchMaster samples have been compared with the limits PatchMaster stored, and not yet with another program's reading.
 
@@ -106,7 +106,9 @@ and compares.
 To check without trusting this program, `tools/restore_check.py` rebuilds the original from an NWB file with h5py
 and numpy, using none of the converter's code, then opens it with pynwb; `tools/abf_check.py` compares every sample with
 pyABF's reading and with Neo's. `tools/scale_check.py` compares PatchMaster samples with the smallest and largest value
-PatchMaster itself stored for each trace.
+PatchMaster itself stored for each trace. The converter makes the same comparison on every PatchMaster file, and when it
+fails says so, in what it prints and in the NWB file's notes
+([the decision](docs/adr/2027-01-01-dc58-a-patchmaster-file-whose-numbers-disagree-with-the-limits-it.md)). It corrects nothing.
 
 ## What is and is not done
 

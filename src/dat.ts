@@ -12,6 +12,7 @@ import { bufferSource } from "./bytes.ts";
 import { residualRanges, type Segment } from "./byteMap.ts";
 import type { Companion, Dtype, Plan, SeriesPlan } from "./plan.ts";
 import { readAmplifiers } from "./datAmp.ts";
+import { checkLimits, limitWarning, warningText } from "./limits.ts";
 import { BYTES_PER_SAMPLE as BYTES, acquisitionClock, clockSeconds, openHeka, type HekaFile, type HekaGroup, type HekaSeries, type HekaSweep, type HekaTrace } from "./heka.ts";
 
 /**
@@ -207,6 +208,8 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
     ...(subtracted ? [`${subtracted} of the ${plan.traces.length} traces were leak-subtracted by PatchMaster before it stored them (leakTraces_subtractedByPatchMaster in the series' comments). Do not subtract the leak again.`] : []),
     ...(leaks ? [`${leaks} of the series are leak responses, not responses to the protocol: the series' description says so.`] : []),
   ].join(" ");
+  const limits = checkLimits(plan, bytes), warning = limitWarning(limits);
+  const off = new Map(limits.differ.map((m) => [m.name, m]));
   const amplifiers = [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b);
   return {
     format: plan.unbundled ? "patchmaster-unbundled" : "patchmaster-bundle",
@@ -229,6 +232,7 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
           recordingMode: trace.recordingMode, amplIndex: trace.amplIndex, adcChannel: trace.adcChannel, dataFormat: trace.dataFormat,
           dataScaler: trace.dataScaler, zeroData_not_applied: trace.zeroData, xStart_s: trace.xStart, timeOffset_s_not_applied: trace.timeOffset, bandwidth_Hz: trace.bandwidth,
           ...(h.leakTraces > 0 ? { leakTraces_subtractedByPatchMaster: h.leakTraces } : {}), ...(h.averageCount > 1 ? { averageCount: h.averageCount } : {}),
+          ...(off.has(t.name) ? { samples_disagreeWithLimitsStoredByPatchMaster: { samples: off.get(t.name)!.samples, stored: off.get(t.name)!.stored } } : {}),
           cSlow_F: trace.cSlow, rsValue_ohm: trace.rsValue, holding: trace.holding,
           sweepTime_stamp: sweep.time, ...(t.stampFrom === "sweep" ? {} : { startTimeFrom: t.stampFrom === "series" ? "the series' time: the sweep's own was not set" : "nothing: neither the sweep nor its series has a time" }), sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
           amplifier: amps.comments(kind.type, t),
@@ -241,7 +245,8 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
       };
     }),
     remarks,
-    notes: [...remarks, ...(zeroNote ? [zeroNote] : []), ...(leakNote ? [leakNote] : []), ...(u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : [])],
+    limits,
+    notes: [...(warning ? [`WARNING. ${warningText(warning)}`] : []), ...remarks, ...(zeroNote ? [zeroNote] : []), ...(leakNote ? [leakNote] : []), ...(u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : [])],
     residualNote: plan.unbundled
       ? "the .dat's header and every byte of it that is in no trace the .pul describes"
       : "the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them",

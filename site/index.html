@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-gFixI5K8sCzb+5/av3FR+lyyAd345eHK8xgjaNmJKqQ='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-bxlHWsAexCABdSMJTIq+vvLnId7s0CIwklmvCidLRo0='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nwb-roundtrip: patch-clamp recordings as NWB, with the original kept inside</title>
@@ -106,6 +106,7 @@
   .ask p { margin: 4px 0; }
   .ask select, .ask input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; max-width: 100%; }
   .ask button { margin-top: 8px; font-weight: 600; }
+  #flow-warning { margin: 6px 0 10px; } #flow-warning h3 { margin: 2px 0 4px; color: var(--flag); } #flow-warning p { margin: 5px 0; }
   #flow-status { min-height: 1.4em; margin-top: 6px; }
   #flow-status.bad, .panel p.bad { color: var(--bad); } .panel p.bad { font-weight: 600; }
   @media (max-width: 900px) {
@@ -123,7 +124,7 @@
 <main class="page">
 <nav class="topbar" aria-label="Pages">
   <a class="brand" href="#top">nwb-roundtrip</a>
-  <span class="sub" id="version" title="The converter's version">v0.7.2 · early version</span>
+  <span class="sub" id="version" title="The converter's version">v0.8.0 · early version</span>
   <span class="grow"></span>
   <a class="sub" href="#why">Why this one</a>
   <a class="sub" href="#works">Will it work for me?</a>
@@ -146,6 +147,7 @@
     <span class="sub hint">Takes Clampex ABF 1 and 2, and PatchMaster files (<a href="#works">except Next 1.6 and later</a>). If PatchMaster saved separate files (.dat, .pul, .pgf and others), choose them all together.</span>
   </div>
   <p class="sub" id="flow-status" aria-live="polite"></p>
+  <div class="card flagged" id="flow-warning" role="alert" hidden></div>
   <div class="panels">
     <article class="panel" id="p-original"><h3>The recording</h3><noscript><p class="sub">This needs JavaScript: the converter runs in the page.</p></noscript></article>
     <div class="arrow" aria-hidden="true">→</div>
@@ -159,7 +161,7 @@
 <p>NWB and DANDI point people to NeuroConv, a Python library, and to NWB GUIDE, a desktop app. This tool differs in three ways.</p>
 
 <h3>1. It reads PatchMaster files</h3>
-<p>NeuroConv and NWB GUIDE list no support for PatchMaster <code>.dat</code> files. (A NeuroConv developer <a href="https://github.com/catalystneuro/neuroconv/issues/2289">is working on it</a>.) An older command-line converter, x-to-nwb, reads files from PatchMaster 2x90 and was last released in December 2020. PatchView, a free analysis program, exports PatchMaster current-clamp sweeps. With this tool, 30 public PatchMaster files converted, and in 28 of them every trace we could check has the smallest and largest values PatchMaster stored for it (<a href="#checked">what was checked</a>). It doesn't draw PatchMaster's stimulus as a trace yet; the settings stay in the stored original.</p>
+<p>NeuroConv and NWB GUIDE list no support for PatchMaster <code>.dat</code> files. (A NeuroConv developer <a href="https://github.com/catalystneuro/neuroconv/issues/2289">is working on it</a>.) An older command-line converter, x-to-nwb, reads files from PatchMaster 2x90 and was last released in December 2020. PatchView, a free analysis program, exports PatchMaster current-clamp sweeps. With this tool, 30 public PatchMaster files converted, and in 28 of them every trace we could check has the smallest and largest values PatchMaster stored for it (<a href="#checked">what was checked</a>). If yours don't match, it warns you. It doesn't draw PatchMaster's stimulus as a trace yet; the settings stay in the stored original.</p>
 
 <h3>2. Your original file stays with the data</h3>
 <p>With the original inside, a mistake can be found and fixed years from now, by someone who has never met you. Uploading the original alongside is less reliable: in an ordinary NWB dataset, DANDI's upload program skips <code>.dat</code> and <code>.abf</code> files unless told otherwise.</p>
@@ -273,9 +275,14 @@
 </table>
 </div>
 <p>On every file, including yours, the tool checks that the original comes back exactly before it says it is done.</p>
-<p>That doesn't prove that the numbers are right, so we checked those separately, on the files above. <strong>The numbers in your own file are not checked</strong>, so compare a few sweeps before you share it.</p>
+<p>That doesn't prove that the numbers are right, so we checked those separately, on the files above. In your own file:</p>
 <ul>
-  <li><strong>The two PatchMaster files that don't match.</strong> In one of HEKA's demonstration files, <code>Evoked_APs.dat</code>, none of the 38 traces match. Its samples don't fit the values or the protocol stored in the same file, and no single scale factor would make them fit. We don't know why, so don't rely on that file's numbers. In the other file, 3 traces differ slightly.</li>
+  <li><strong>PatchMaster:</strong> the tool compares every trace with the smallest and largest values PatchMaster stored for it, and warns you if they disagree. That catches a wrong scale, but not everything.</li>
+  <li><strong>ABF:</strong> the numbers in your own file are not checked.</li>
+</ul>
+<p>Either way, compare a few sweeps before you share it.</p>
+<ul>
+  <li><strong>The two PatchMaster files that don't match.</strong> In one of HEKA's demonstration files, <code>Evoked_APs.dat</code>, none of the 38 traces match. The file's scale looks right, because the stored values are whole digitizer steps of it. But no stretch of the file holds samples with those values, so the samples PatchMaster measured are not in it. The file doesn't say what happened to them, so don't rely on its numbers. In the other file, 3 traces differ slightly.</li>
   <li><strong>NWB and DANDI:</strong> the files made from the 83 ABF and 30 PatchMaster recordings pass NWB's validator. With the animal's details added, NWB Inspector found nothing that would block a DANDI upload in the four files we tried (two ABF, one PatchMaster, one simulated). We have not yet published a DANDI dataset made with this tool.</li>
 </ul>
 
@@ -307,7 +314,7 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
 <p><a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/README.md">The README</a> has the other options, a Python wrapper, and a command that makes new ABF files from other people's NWB files.</p>
 
 <footer class="sub">
-  <p>nwb-roundtrip v0.7.2, December 22, 2026; first commit December 17, 2026. By Tony DeFazio, with Claude (Anthropic's AI), which wrote code, tests and documents under Tony DeFazio's direction. Free and open source (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/LICENSE">BSD 3-Clause license</a>).</p>
+  <p>nwb-roundtrip v0.8.0, January 1, 2027; first commit December 17, 2026. By Tony DeFazio, with Claude (Anthropic's AI), which wrote code, tests and documents under Tony DeFazio's direction. Free and open source (<a href="https://github.com/syncytium2/nwb-roundtrip/blob/main/LICENSE">BSD 3-Clause license</a>).</p>
   <p>NWB files are written with the <code>ndx-roundtrip</code> extension, version 0.3.0, whose definition travels inside each file.</p>
 </footer>
 
@@ -329,13 +336,22 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
   (function () {
     var SVG = "http://www.w3.org/2000/svg";
     var panels = { original: document.getElementById("p-original"), nwb: document.getElementById("p-nwb"), rebuilt: document.getElementById("p-rebuilt") };
-    var status = document.getElementById("flow-status"), source = document.getElementById("flow-source"), pick = document.getElementById("pick");
+    var status = document.getElementById("flow-status"), source = document.getElementById("flow-source"), pick = document.getElementById("pick"), warning = document.getElementById("flow-warning");
     var worker = null, asked = 0, current = null, urls = [];
     function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
     function svg(tag, attrs) { var e = document.createElementNS(SVG, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
     function bytes(n) { return n.toLocaleString("en-US") + " bytes" + (n >= 1e4 ? " (" + (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " kB") + ")" : ""); }
     function fresh(p, title) { p.textContent = ""; p.classList.remove("waiting"); p.appendChild(el("h3", "", title)); return p; }
     function say(text, bad) { status.textContent = text; status.className = bad ? "sub bad" : "sub"; }
+    // the numbers disagree with what PatchMaster stored: said above the three panels, in full
+    function warn(w) {
+      warning.textContent = ""; warning.hidden = !w;
+      if (!w) return;
+      warning.appendChild(el("h3", "", "⚠ " + w.title));
+      [["What we found.", w.what], ["Why we can't tell you more.", w.why], ["What to do.", w.todo]].forEach(function (x) {
+        var p = el("p"); p.appendChild(el("strong", "", x[0])); p.appendChild(document.createTextNode(" " + x[1])); warning.appendChild(p);
+      });
+    }
     function row(dl, term, value) { if (value === "" || value === null || value === undefined) return; dl.appendChild(el("dt", "", term)); dl.appendChild(el("dd", "", value)); }
     function trace(t, where) {
       var box = el("div");
@@ -413,6 +429,10 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       row(dl, "Stimulus", [o.stimulus ? o.stimulus + " traces drawn from the protocol" : "",
         o.undrawn ? (o.stimulus ? "one or more outputs not drawn (see Details)" : "no trace drawn for this protocol; its settings are in the file") : "",
         o.patchMaster ? "no trace yet for PatchMaster; the settings are in the stored original" : ""].filter(Boolean).join("; "));
+      row(dl, "Numbers", o.warning ? "may be wrong: see the warning above" : !o.limits ? "" : o.limits.compared
+        ? (o.limits.none ? o.limits.compared + " of " + (o.limits.compared + o.limits.none) + " traces match the smallest and largest values PatchMaster stored; the rest could not be checked" : (o.limits.compared === 1 ? "the trace matches" : "all " + o.limits.compared + " traces match") + " the smallest and largest values PatchMaster stored")
+        : "not checked: PatchMaster stored no smallest and largest values");
+      warn(o.warning);
       row(dl, "Tags", o.annotations ? String(o.annotations) : "");
       row(dd, "Not samples", bytes(o.otherBytes) + ": " + o.residualNote);
       row(dl, "Parts", o.companions.map(function (c) { return c.name + " (" + bytes(c.size) + ")"; }).join(", "));
@@ -459,6 +479,7 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       if (!demo) source.textContent = "Your recording, converted in this page.";
       if (demo || !x.same) say("");
       else if (short) say(short, true);
+      else if (o.warning) say(o.name + " is converted, and the original comes back out of it exactly, but its numbers may be wrong: read the warning below. Nothing was uploaded.", true);
       else say("Done: " + o.name + " is converted, and the original comes back out of it exactly. Nothing was uploaded. Before you share it, compare a few sweeps with what " + (o.patchMaster ? "PatchMaster" : "Clampex") + " shows.");
     }
     function questions(r, files, given) {
@@ -505,12 +526,14 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
         run(files, answers, false);
       });
       a.appendChild(form);
+      warn(null);
       source.textContent = "Your recording. Answer below to convert it.";
       say("");
     }
     // nothing was made: why, in plain words, where the recording would have been; the converter's own words under Details
     function refuse(names, message, many) {
       var name = names.join(", "), half = /cut short: its header lists parts up to byte (\d+), and it has (\d+)/.exec(message), odd = half || /past end of|signature is/.test(message);
+      warn(null);
       source.textContent = "Nothing was converted. Your files were not changed.";
       say("");
       var p = fresh(panels.original, "The recording"), why = el("p", "", half ? "This PatchMaster file is cut short: the part that says how to read its samples is missing. Look for a whole copy." : odd ? name + " doesn't look like a complete " + (/\.abf$/i.test(name) ? "Clampex" : "PatchMaster") + " recording." : message);
@@ -554,6 +577,7 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       if (recordings.length > 1) { refuse(names, "This page converts one recording at a time. Choose one of these.", true); return; }
       if (total > 2e9) { refuse(names, "This page doesn't take files over about 2 GB. The command line might; we haven't tried one that large."); return; }
       source.textContent = "Your recording.";
+      warn(null);
       say("Reading " + chosen.map(function (f) { return f.name; }).join(", ") + "…");
       waiting("Waiting for the conversion.");
       Promise.all(chosen.map(function (f) { return f.arrayBuffer().then(function (b) { return { name: f.name, bytes: b }; }); }))

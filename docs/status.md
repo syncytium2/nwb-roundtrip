@@ -28,7 +28,8 @@ An NWB series' `conversion` is the scale PatchMaster stores with the trace.
 
 - **Compared with PatchMaster's own limits** (`tools/scale_check.py`). PatchMaster stores the smallest and largest value of each
   trace. Of the 6,796 traces in the 30 public files, 6,707 have those limits in the NWB file to one part in a thousand, 48 have
-  none stored, and 41 differ: all 38 of `Evoked_APs.dat`, by up to 64 mV, and 3 of `Nov2317A.dat`. In `Evoked_APs.dat` the file
+  none stored, and 41 differ: all 38 of `Evoked_APs.dat`, by up to 64 mV, and 3 of `Nov2317A.dat`, where 1, 1 and 45
+  samples of 100,900 lie outside them. In `Evoked_APs.dat` the file
   disagrees with itself about the current: its protocol holds at -140 pA and steps to 100 pA, the limits stored are about -138 to
   99 pA, and its samples times the scale stored with the trace are about -2 to 5 pA. The scale looks right: all 76 limits
   are whole digitizer steps of it. But no stretch of the file holds samples with those limits, so the samples PatchMaster

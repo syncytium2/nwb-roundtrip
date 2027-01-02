@@ -139,8 +139,8 @@ where an output is set to stay at its last level, a setting Neo does not read.
 
 PatchMaster stores the smallest and largest value of each trace. `tools/scale_check.py` reads the samples and the scale from the
 NWB file, and those limits from the original with a reader of its own. Over the 30 public files: 6,707 of 6,796 traces agree, 48
-have none stored, and 41 differ (all 38 of `Evoked_APs.dat`, and 3 of `Nov2317A.dat`, where the largest sample is 0 and the value
-stored is a few steps below). In `Evoked_APs.dat` the differences are large: up to 64 mV, and more than 130 pA. In `Evoked_APs.dat` the file
+have none stored, and 41 differ (all 38 of `Evoked_APs.dat`, and 3 of `Nov2317A.dat`, where 1, 1 and 45
+samples of 100,900 lie above the stored limit, up to 0, and the rest have the limits). In `Evoked_APs.dat` the differences are large: up to 64 mV, and more than 130 pA. In `Evoked_APs.dat` the file
 disagrees with itself about the current: its protocol holds at -140 pA and steps to 100 pA, the limits stored are about -138 to
 99 pA, and its samples times the scale stored with the trace are about -2 to 5 pA. The scale looks right: all 76 limits
 are whole digitizer steps of it. But no stretch of the file holds samples with those limits, so the samples PatchMaster
@@ -168,7 +168,7 @@ another reader: none has been compared.
 
 ### 6. The program's own tests
 
-117 automated tests, run before every deploy, on simulated and made-up data only.
+118 automated tests, run before every deploy, on simulated and made-up data only.
 
 ### 7. The page, in a browser
 

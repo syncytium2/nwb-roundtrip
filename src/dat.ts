@@ -232,7 +232,7 @@ export function datSeries(plan: DatPlan, bytes: Uint8Array): Plan {
           recordingMode: trace.recordingMode, amplIndex: trace.amplIndex, adcChannel: trace.adcChannel, dataFormat: trace.dataFormat,
           dataScaler: trace.dataScaler, zeroData_not_applied: trace.zeroData, xStart_s: trace.xStart, timeOffset_s_not_applied: trace.timeOffset, bandwidth_Hz: trace.bandwidth,
           ...(h.leakTraces > 0 ? { leakTraces_subtractedByPatchMaster: h.leakTraces } : {}), ...(h.averageCount > 1 ? { averageCount: h.averageCount } : {}),
-          ...(off.has(t.name) ? { samples_disagreeWithLimitsStoredByPatchMaster: { samples: off.get(t.name)!.samples, stored: off.get(t.name)!.stored } } : {}),
+          ...(off.has(t.name) ? { samples_disagreeWithLimitsStoredByPatchMaster: { samples: off.get(t.name)!.samples, stored: off.get(t.name)!.stored, ...(off.get(t.name)!.stray ? { samplesOutside: off.get(t.name)!.stray!.count, firstAt_s: off.get(t.name)!.stray!.firstAt } : {}) } } : {}),
           cSlow_F: trace.cSlow, rsValue_ohm: trace.rsValue, holding: trace.holding,
           sweepTime_stamp: sweep.time, ...(t.stampFrom === "sweep" ? {} : { startTimeFrom: t.stampFrom === "series" ? "the series' time: the sweep's own was not set" : "nothing: neither the sweep nor its series has a time" }), sweepTimer_s: sweep.timer, temperature: sweep.temperature, seriesComment: series.comment,
           amplifier: amps.comments(kind.type, t),

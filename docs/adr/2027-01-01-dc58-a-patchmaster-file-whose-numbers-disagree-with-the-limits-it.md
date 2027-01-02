@@ -31,3 +31,9 @@ does not say.
 - Agreement does not show that every number is right: samples in another order, or a wrong sampling rate, would pass.
 - An ABF file stores no such limits that we know of, and its numbers are not checked when it is converted.
 - `scale_check.py` stays the independent check: it reads the NWB file and the original with code of its own.
+
+## Amendments
+
+- 2027-01-01: when all but a few samples of a trace fit its limits (at most 1 in 1,000 outside), the warning says that, and where
+  the first is, and not that the recording's numbers may be wrong. In `Nov2317A.dat` 1, 1 and 45 of 100,900 samples in three traces
+  lie above the stored limit. They run on smoothly from the samples beside them, so the stored limit may be what missed them.

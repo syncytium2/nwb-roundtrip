@@ -191,6 +191,16 @@ describe("the samples against the limits PatchMaster stored (TrYmin at 224, TrYm
     }
   });
 
+  it("one stray sample: says so, and where, and not that the whole trace may be wrong", async () => {
+    // the lower limit stays; the one sample put far above it is the only one outside
+    const file = await altered((v, _at, _b) => v.setInt16(256 + 2 * 1000, 30000, true));
+    const p = await planned(file), w = limitWarning(p.limits)!;
+    expect(p.limits!.differ[0].stray).toMatchObject({ count: 1, of: 60000, firstAt: 0.05 });
+    expect(w.title).toBe("One sample doesn't fit what PatchMaster stored");
+    expect(w.what).toMatch(/1 sample of 60,000, at 0.05 s/);
+    expect(w.why).toMatch(/Nothing in the file says which/);
+  });
+
   it("no limits stored: nothing to compare with, and no warning", async () => {
     const p = await planned(await altered((v, at) => { v.setFloat64(at + 224, 0, true); v.setFloat64(at + 232, 0, true); }));
     expect(p.limits).toEqual({ compared: 1, none: 1, differ: [] });

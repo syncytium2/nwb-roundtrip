@@ -103,14 +103,14 @@ function swapped(bytes, bytesPerSample, fileLittleEndian) {
   return out;
 }
 var HOST_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-function rebuild(size2, residual, segments, samplesOf, runs) {
+function rebuild(size2, residual, segments, samplesOf2, runs) {
   const left = residualRanges(size2, segments);
   if (left.length !== runs.length || left.some(([start, length], i) => runs[i][0] !== start || runs[i][1] !== length)) {
     throw new Error("the table of where the other bytes go (residual_runs) does not match the samples' places: the file cannot be rebuilt from it");
   }
   const out = new Uint8Array(size2);
   scatter(out, runs, residual);
-  for (const s of segments) scatterSegment(out, s, samplesOf(s));
+  for (const s of segments) scatterSegment(out, s, samplesOf2(s));
   return out;
 }
 
@@ -337,12 +337,14 @@ function resolve(s) {
 // src/limits.ts
 var PART = 1e-3;
 var STEP = 5e-3;
-function extremes(file, t) {
+function samplesOf(file, t) {
   const s = t.segment;
   for (const [at, length] of rangesOf(s)) if (at < 0 || at + length > file.byteLength) return null;
   const b = swapped(gatherSegment(file, s), s.bytesPerSample, s.littleEndian);
   const own = b.byteOffset % 8 === 0 ? b : b.slice();
-  const x = t.trace.dataFormat === "int16" ? new Int16Array(own.buffer, own.byteOffset, s.count) : t.trace.dataFormat === "int32" ? new Int32Array(own.buffer, own.byteOffset, s.count) : t.trace.dataFormat === "real32" ? new Float32Array(own.buffer, own.byteOffset, s.count) : new Float64Array(own.buffer, own.byteOffset, s.count);
+  return t.trace.dataFormat === "int16" ? new Int16Array(own.buffer, own.byteOffset, s.count) : t.trace.dataFormat === "int32" ? new Int32Array(own.buffer, own.byteOffset, s.count) : t.trace.dataFormat === "real32" ? new Float32Array(own.buffer, own.byteOffset, s.count) : new Float64Array(own.buffer, own.byteOffset, s.count);
+}
+function extremes(x, scale2) {
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < x.length; i++) {
     const v = x[i];
@@ -350,8 +352,24 @@ function extremes(file, t) {
     if (v > hi) hi = v;
   }
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return null;
-  const a = lo * t.trace.dataScaler, c = hi * t.trace.dataScaler;
+  const a = lo * scale2, c = hi * scale2;
   return a <= c ? [a, c] : [c, a];
+}
+function strayOf(x, t, stored, room) {
+  const scale2 = t.trace.dataScaler;
+  let count = 0, first = -1, lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i] * scale2;
+    if (v < stored[0] - room || v > stored[1] + room) {
+      if (first < 0) first = i;
+      count++;
+    } else {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  if (!count || count > x.length / 1e3 || Math.abs(lo - stored[0]) > room || Math.abs(hi - stored[1]) > room) return void 0;
+  return { count, of: x.length, firstAt: first * t.trace.xInterval, value: x[first] * scale2 };
 }
 function checkLimits(plan, file) {
   const out = { compared: 0, none: 0, differ: [] };
@@ -360,22 +378,25 @@ function checkLimits(plan, file) {
     const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
     const stored = r.byteLength >= 240 ? [v.getFloat64(224, plan.heka.littleEndian), v.getFloat64(232, plan.heka.littleEndian)] : [0, 0];
     const has = stored.every(Number.isFinite) && (stored[0] !== 0 || stored[1] !== 0);
-    const samples = has && t.segment.count > 0 ? extremes(file, t) : null;
-    if (!samples) {
+    const x = has && t.segment.count > 0 ? samplesOf(file, t) : null;
+    const samples = x && extremes(x, t.trace.dataScaler);
+    if (!x || !samples) {
       out.none++;
       continue;
     }
     out.compared++;
     const room = PART * Math.max(Math.abs(samples[0]), Math.abs(samples[1]));
     if (Math.abs(samples[0] - stored[0]) <= room && Math.abs(samples[1] - stored[1]) <= room) continue;
-    const scale2 = t.trace.dataScaler, whole = (x) => Math.abs(x / scale2 - Math.round(x / scale2)) < STEP;
+    const scale2 = t.trace.dataScaler, whole = (x2) => Math.abs(x2 / scale2 - Math.round(x2 / scale2)) < STEP;
     const [f, g] = [stored[0] / samples[0], stored[1] / samples[1]];
     const oneFactor = Math.abs(f - g) <= 0.01 * Math.abs(f);
+    const stray = strayOf(x, t, stored, room);
     out.differ.push({
       name: t.name,
       unit: t.trace.yUnit,
       samples,
       stored,
+      ...stray ? { stray } : {},
       wholeSteps: (t.trace.dataFormat === "int16" || t.trace.dataFormat === "int32") && scale2 !== 0 && whole(stored[0]) && whole(stored[1]) && !oneFactor
     });
   }
@@ -386,8 +407,9 @@ function size(m) {
   const off = Math.max(Math.abs(m.samples[0] - m.stored[0]), Math.abs(m.samples[1] - m.stored[1]));
   return span > 0 ? off / span : off > 0 ? 1 : 0;
 }
+var shownIn = (unit) => unit === "V" ? ["mV", 1e3] : unit === "A" ? ["pA", 1e12] : [unit, 1];
 function inWords(m) {
-  const [unit, k] = m.unit === "V" ? ["mV", 1e3] : m.unit === "A" ? ["pA", 1e12] : [m.unit, 1];
+  const [unit, k] = shownIn(m.unit);
   for (let digits = 3; ; digits++) {
     const say = (p) => `${Number((p[0] * k).toPrecision(digits))} to ${Number((p[1] * k).toPrecision(digits))}${unit ? ` ${unit}` : ""}`;
     const a = say(m.samples), b = say(m.stored);
@@ -402,6 +424,15 @@ function limitWarning(c) {
   if (!c || !c.differ.length) return null;
   const n = c.differ.length, worst = c.differ.reduce((a, b) => size(b) > size(a) ? b : a);
   const [here, stored] = inWords(worst);
+  if (c.differ.every((m) => m.stray)) {
+    const s = worst.stray, [unit, k] = shownIn(worst.unit), total = c.differ.reduce((sum, m) => sum + m.stray.count, 0), one = total === 1;
+    return {
+      title: one ? "One sample doesn't fit what PatchMaster stored" : `${total.toLocaleString("en-US")} samples don't fit what PatchMaster stored`,
+      what: `PatchMaster stores the smallest and largest value of each trace. In ${c.compared - n} of the ${c.compared} traces we could compare, every sample fits. In the other ${n === 1 ? "one" : n}, ${one ? "one sample falls" : "a few samples fall"} outside those values and the rest fit. ${n === 1 ? "It is" : "The one furthest off is"} ${place(worst.name)}: ${s.count === 1 ? "1 sample" : `${s.count} samples`} of ${s.of.toLocaleString("en-US")}, ${s.count === 1 ? "" : "the first "}at ${Number(s.firstAt.toFixed(5))} s, where the file has ${Number((s.value * k).toPrecision(3))} ${unit} and PatchMaster stored ${stored} for the whole trace.`,
+      why: `The rest of each trace fits, so the scale and the place of the samples look right. Either ${one ? "this sample" : "these samples"} changed after PatchMaster measured the trace, or PatchMaster left ${one ? "it" : "them"} out when it did. Nothing in the file says which.`,
+      todo: `Look at ${one ? "that point" : "those points"} in PatchMaster before you rely on ${one ? "it" : "them"}, above all if you measure peaks. Nothing was corrected, and your original is stored exactly as it was.`
+    };
+  }
   return {
     title: n === c.compared ? "The numbers in this recording may be wrong" : `The numbers in ${n} of this recording's traces may be wrong`,
     what: `PatchMaster stores the smallest and largest value of each trace. ${n === c.compared ? n === 1 ? "In the one trace" : `In all ${n} traces` : `In ${n} of the ${c.compared} traces`} we could compare, the samples don't have those values. ${n === 1 ? "It is" : "The one furthest off is"} ${place(worst.name)}: its samples run from ${here}, and PatchMaster stored ${stored}.`,
@@ -1139,7 +1170,7 @@ function datSeries(plan, bytes) {
           bandwidth_Hz: trace.bandwidth,
           ...h.leakTraces > 0 ? { leakTraces_subtractedByPatchMaster: h.leakTraces } : {},
           ...h.averageCount > 1 ? { averageCount: h.averageCount } : {},
-          ...off.has(t.name) ? { samples_disagreeWithLimitsStoredByPatchMaster: { samples: off.get(t.name).samples, stored: off.get(t.name).stored } } : {},
+          ...off.has(t.name) ? { samples_disagreeWithLimitsStoredByPatchMaster: { samples: off.get(t.name).samples, stored: off.get(t.name).stored, ...off.get(t.name).stray ? { samplesOutside: off.get(t.name).stray.count, firstAt_s: off.get(t.name).stray.firstAt } : {} } } : {},
           cSlow_F: trace.cSlow,
           rsValue_ohm: trace.rsValue,
           holding: trace.holding,

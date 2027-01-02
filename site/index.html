@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-bxlHWsAexCABdSMJTIq+vvLnId7s0CIwklmvCidLRo0='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WfTvewzox7CjP4T8D02f6lYIjwuk0EsdLs5WVzH6oQs=' 'sha256-QxaoagU27fLDNnuriWY0tHscw+HtA30f/4zDYHp5fb8='; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nwb-roundtrip: patch-clamp recordings as NWB, with the original kept inside</title>
@@ -282,7 +282,7 @@
 </ul>
 <p>Either way, compare a few sweeps before you share it.</p>
 <ul>
-  <li><strong>The two PatchMaster files that don't match.</strong> In one of HEKA's demonstration files, <code>Evoked_APs.dat</code>, none of the 38 traces match. The file's scale looks right, because the stored values are whole digitizer steps of it. But no stretch of the file holds samples with those values, so the samples PatchMaster measured are not in it. The file doesn't say what happened to them, so don't rely on its numbers. In the other file, 3 traces differ slightly.</li>
+  <li><strong>The two PatchMaster files that don't match.</strong> In one of HEKA's demonstration files, <code>Evoked_APs.dat</code>, none of the 38 traces match. The file's scale looks right, because the stored values are whole digitizer steps of it. But no stretch of the file holds samples with those values, so the samples PatchMaster measured are not in it. The file doesn't say what happened to them, so don't rely on its numbers. In the other file, <code>Nov2317A.dat</code>, 3 of 514 traces have a few samples outside the stored values (1, 1 and 45 of 100,900); everything else matches.</li>
   <li><strong>NWB and DANDI:</strong> the files made from the 83 ABF and 30 PatchMaster recordings pass NWB's validator. With the animal's details added, NWB Inspector found nothing that would block a DANDI upload in the four files we tried (two ABF, one PatchMaster, one simulated). We have not yet published a DANDI dataset made with this tool.</li>
 </ul>
 
@@ -429,7 +429,7 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       row(dl, "Stimulus", [o.stimulus ? o.stimulus + " traces drawn from the protocol" : "",
         o.undrawn ? (o.stimulus ? "one or more outputs not drawn (see Details)" : "no trace drawn for this protocol; its settings are in the file") : "",
         o.patchMaster ? "no trace yet for PatchMaster; the settings are in the stored original" : ""].filter(Boolean).join("; "));
-      row(dl, "Numbers", o.warning ? "may be wrong: see the warning above" : !o.limits ? "" : o.limits.compared
+      row(dl, "Numbers", o.warning ? "some don't match what PatchMaster stored: see the warning above" : !o.limits ? "" : o.limits.compared
         ? (o.limits.none ? o.limits.compared + " of " + (o.limits.compared + o.limits.none) + " traces match the smallest and largest values PatchMaster stored; the rest could not be checked" : (o.limits.compared === 1 ? "the trace matches" : "all " + o.limits.compared + " traces match") + " the smallest and largest values PatchMaster stored")
         : "not checked: PatchMaster stored no smallest and largest values");
       warn(o.warning);
@@ -479,7 +479,7 @@ node src/cli.ts restore RECORDING.nwb -o ORIGINAL.dat</code></pre>
       if (!demo) source.textContent = "Your recording, converted in this page.";
       if (demo || !x.same) say("");
       else if (short) say(short, true);
-      else if (o.warning) say(o.name + " is converted, and the original comes back out of it exactly, but its numbers may be wrong: read the warning below. Nothing was uploaded.", true);
+      else if (o.warning) say(o.name + " is converted, and the original comes back out of it exactly, but there is something to check in its numbers: read the warning below. Nothing was uploaded.", true);
       else say("Done: " + o.name + " is converted, and the original comes back out of it exactly. Nothing was uploaded. Before you share it, compare a few sweeps with what " + (o.patchMaster ? "PatchMaster" : "Clampex") + " shows.");
     }
     function questions(r, files, given) {

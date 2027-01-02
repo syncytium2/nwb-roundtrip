@@ -140,7 +140,7 @@ convert.js is what the commit's source makes, the page states the version, the s
 here, both addresses above serving every file byte for byte, and ${liveCheck}.
 `);
 run("git add DEPLOYED.md");
-run(`git commit -q -m "Record the deploy of the page at nwb-roundtrip ${VERSION}" -m "Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"`);
+run(`git commit -q -m "Record the deploy of the page at nwb-roundtrip ${VERSION}" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"`);
 try {
   run("git push -q origin HEAD:main");
 } catch {

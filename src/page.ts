@@ -7,8 +7,9 @@
 // for the three panels is read from the three files themselves: the original, the NWB file, the rebuilt file.
 
 import { gatherSegment, rangesOf, swapped, type Segment } from "./byteMap.ts";
-import { acceptedAsIs, resolve, scan, thisComputersZone, type FileFacts, type Flag } from "./batch.ts";
+import { acceptedAsIs, cutShort, resolve, scan, thisComputersZone, undrawn, type FileFacts, type Flag } from "./batch.ts";
 import { canPair, layoutOf, possiblePairs, type Pair } from "./pairing.ts";
+import { limitWarning, type LimitWarning } from "./limits.ts";
 import { partsAmong } from "./parts.ts";
 import type { Plan } from "./plan.ts";
 import { h5wasm, readFile, removeFile, uuid, workPath } from "./platform.ts";
@@ -43,6 +44,10 @@ export interface Panels {
     name: string; size: number; sha256: string; summary: string; start: string | null; device: string;
     kinds: string[]; series: number; electrodes: string[]; sampleBytes: number; otherBytes: number; residualNote: string;
     notes: string[]; stimulus: number; annotations: number; amplifierSettings: number; acceptedAsIs: string[];
+    /** ABF outputs that had a waveform and were not drawn. */
+    undrawn: number; cutShort: { held: number; counted: number } | null; patchMaster: boolean;
+    /** PatchMaster: how many traces were compared with the limits stored for them, and what to say when some differ. */
+    limits: { compared: number; none: number } | null; warning: LimitWarning | null;
     companions: { name: string; size: number }[]; notTaken: string[];
     /** For each of `bins` equal stretches of the file, the share of its bytes that are samples. */
     strip: number[]; trace: Trace | null;
@@ -200,8 +205,8 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
   const recordings = req.files.filter((f) => /\.(dat|abf)$/i.test(f.name));
   if (recordings.length !== 1) {
     return { id, kind: "error", message: recordings.length === 0
-      ? "Choose a PatchMaster .dat or an Axon .abf file (for a recording PatchMaster left as separate files, choose the .dat and its parts together)."
-      : `Choose one recording at a time: ${recordings.map((f) => f.name).join(", ")} are ${recordings.length}.` };
+      ? "Choose a PatchMaster .dat or a Clampex .abf file. If PatchMaster saved separate files, choose the .dat and the others together."
+      : "This page converts one recording at a time." };
   }
   const main = recordings[0];
   const bytes = new Uint8Array(main.bytes);
@@ -266,8 +271,9 @@ export async function handle(req: Request, say: (s: string) => void): Promise<Re
         residualNote: plan.residualNote, notes: plan.notes ?? [], stimulus: plan.stimulus?.length ?? 0,
         annotations: (plan.annotations ?? []).reduce((n, x) => n + x.times.length, 0),
         amplifierSettings: plan.series.filter((s) => (s.settings?.length ?? 0) > 0 || s.extra).length,
-        acceptedAsIs: fact.acceptedAsIs, companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
-        notTaken: beside.notTaken, strip: stripOf(bytes.byteLength, segments), trace: traceFromBytes(bytes, family),
+        acceptedAsIs: fact.acceptedAsIs, undrawn: undrawn(plan), cutShort: cutShort(plan), patchMaster: plan.format.startsWith("patchmaster"),
+        limits: plan.limits ? { compared: plan.limits.compared, none: plan.limits.none } : null, warning: limitWarning(plan.limits), companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
+        notTaken: req.files.filter((f) => f !== main && !beside.companions.some((c) => c.name === f.name)).map((f) => f.name), strip: stripOf(bytes.byteLength, segments), trace: traceFromBytes(bytes, family),
       },
       nwb: {
         size: nwbBytes.byteLength, tree: read.tree, trace: read.trace, start: read.start,

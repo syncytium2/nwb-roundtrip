@@ -18,6 +18,8 @@ converts nothing itself; keep it that way, so there is one converter.
 - **Never say "lossless" for a format or a kind of file without a round trip run on a real file of that kind.** The
   README's table says what was run and on what. Keep it true, failures included.
 - **Samples are never read as numbers on the way through** (a NaN must keep its bits). They move as bytes.
+- **A PatchMaster file's numbers are checked and never corrected** (`src/limits.ts`): `convert` warns when a trace does not have the
+  smallest and largest values stored for it. Keep its rule the one in `tools/scale_check.py`.
 - **Nothing is guessed.** What the file does not hold (a time zone, a subject) is asked for or left out and said to
   be left out.
 - **Out of scope** (Tony, 2026-12-17): gathering information a recording does not hold, for reproducing an analysis.
@@ -55,6 +57,9 @@ cerebro's pages have it (dark first, the shared top bar, the same colors and typ
 `SiteBar.tsx`). It states the version in two places, and a test fails when they are not the converter's. Change it with
 `docs/validation.md` and the README when what is checked changes, and look at it in a browser, dark, light and at a
 phone's width.
+
+The page answers "why this instead of the NWB tools?" first, in plain words, and states what each rival does better. Its figure and its counts come from
+`tools/neuroconv_compare.py` (`docs/neuroconv-comparison.md`): rerun it, and change the date on the page, when NeuroConv changes.
 
 The page runs the converter itself (`docs/adr/2026-12-18-ded9-the-page-runs-the-converter-itself-on-the-visitor-s-computer.md`):
 a recording, its NWB file and the file converted back, side by side, first the simulated fixture

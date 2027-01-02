@@ -2,6 +2,7 @@
 // original file, and the words that describe the file. The writer knows nothing about PatchMaster or Axon.
 
 import type { Segment } from "./byteMap.ts";
+import type { LimitCheck } from "./limits.ts";
 import type { PairingFacts } from "./pairing.ts";
 
 export type Dtype = "<h" | "<i" | "<f" | "<d";
@@ -96,6 +97,8 @@ export interface Plan {
   pairing?: PairingFacts;
   /** Sentences for /general/notes: what a reader must know of this file that the series do not show. */
   notes?: string[];
+  /** PatchMaster: each trace's samples against the smallest and largest value the file stores for it. */
+  limits?: LimitCheck;
   /** What the residual holds, for the note on it. */
   residualNote: string;
 }

@@ -16,11 +16,12 @@ import { isAbf } from "./abf.ts";
 import { planAbf } from "./abfPlan.ts";
 import { gather, gatherSegment, rebuild, residualRanges, swapped, type Segment } from "./byteMap.ts";
 import { datSeries, planDat } from "./dat.ts";
+import type { LimitCheck } from "./limits.ts";
 import { pairRows, type Pair, type PairRow } from "./pairing.ts";
 import type { Companion, Dtype, Plan } from "./plan.ts";
 
 export const TOOL = "nwb-roundtrip";
-export const VERSION = "0.7.2";
+export const VERSION = "0.8.0";
 const NDX = "ndx-roundtrip";
 const REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 const ORIGINAL = "general/original_file";
@@ -143,6 +144,8 @@ export interface Converted {
   companions: { name: string; size: number; sha256: string }[];
   /** What a person should hear of the file: that it is cut short, that sweeps have no time of their own. */
   remarks: string[];
+  /** PatchMaster: the samples against the limits the file stores (src/limits.ts). */
+  limits?: LimitCheck;
 }
 
 export interface Options {
@@ -246,7 +249,7 @@ export async function toNwb(bytes: Uint8Array, out: string, opts: Options): Prom
     sampleBytes: segments.reduce((n, s) => n + s.count * s.bytesPerSample, 0),
     residualBytes: ranges.reduce((n, [, length]) => n + length, 0), nwbBytes: fileSize(out), rebuiltSha256,
     start: start + (opts.utcOffset ?? ""), startFromFile,
-    companions: map.companions ?? [], remarks: plan.remarks ?? [],
+    companions: map.companions ?? [], remarks: plan.remarks ?? [], ...(plan.limits ? { limits: plan.limits } : {}),
   };
 }
 /** The name the first version gave it. */

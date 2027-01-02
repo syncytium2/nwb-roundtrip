@@ -43,16 +43,16 @@ function taken(segments) {
   }
   return out.sort((x, y) => x.start - y.start);
 }
-function residualRanges(size, segments) {
+function residualRanges(size2, segments) {
   const out = [];
   let pos = 0;
   for (const t of taken(segments)) {
     if (t.start < pos) throw new Error(`${t.path}: its samples at byte ${t.start} overlap another series' samples`);
-    if (t.start + t.length > size) throw new Error(`${t.path}: its samples run past the end of the file (${t.start}+${t.length} of ${size})`);
+    if (t.start + t.length > size2) throw new Error(`${t.path}: its samples run past the end of the file (${t.start}+${t.length} of ${size2})`);
     if (t.start > pos) out.push([pos, t.start - pos]);
     pos = t.start + t.length;
   }
-  if (pos < size) out.push([pos, size - pos]);
+  if (pos < size2) out.push([pos, size2 - pos]);
   return out;
 }
 function gatherSegment(file, s) {
@@ -103,14 +103,14 @@ function swapped(bytes, bytesPerSample, fileLittleEndian) {
   return out;
 }
 var HOST_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-function rebuild(size, residual, segments, samplesOf, runs) {
-  const left = residualRanges(size, segments);
+function rebuild(size2, residual, segments, samplesOf2, runs) {
+  const left = residualRanges(size2, segments);
   if (left.length !== runs.length || left.some(([start, length], i) => runs[i][0] !== start || runs[i][1] !== length)) {
     throw new Error("the table of where the other bytes go (residual_runs) does not match the samples' places: the file cannot be rebuilt from it");
   }
-  const out = new Uint8Array(size);
+  const out = new Uint8Array(size2);
   scatter(out, runs, residual);
-  for (const s of segments) scatterSegment(out, s, samplesOf(s));
+  for (const s of segments) scatterSegment(out, s, samplesOf2(s));
   return out;
 }
 
@@ -162,6 +162,14 @@ function acceptedAsIs(plan) {
   } catch {
   }
   return said;
+}
+function undrawn(plan) {
+  return acceptedAsIs(plan).filter((t) => t.includes("no command waveform") && !/waveform is off|no epoch that is on/.test(t)).length;
+}
+function cutShort(plan) {
+  const said = [plan.summary, ...plan.remarks ?? []].join(" ");
+  const m = /header counts (\d+) samples and the file holds (\d+)/.exec(said);
+  return m ? { held: Number(m[2]), counted: Number(m[1]) } : said.includes("cut short after its samples") ? { held: 1, counted: 1 } : null;
 }
 var OFFSET = /^[+-]\d\d:\d\d$/;
 var START = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?$/;
@@ -326,6 +334,116 @@ function resolve(s) {
   return { skip: false, out, utcOffset, timeZone, start, ...pairs ? { pairs } : {} };
 }
 
+// src/limits.ts
+var PART = 1e-3;
+var STEP = 5e-3;
+function samplesOf(file, t) {
+  const s = t.segment;
+  for (const [at, length] of rangesOf(s)) if (at < 0 || at + length > file.byteLength) return null;
+  const b = swapped(gatherSegment(file, s), s.bytesPerSample, s.littleEndian);
+  const own = b.byteOffset % 8 === 0 ? b : b.slice();
+  return t.trace.dataFormat === "int16" ? new Int16Array(own.buffer, own.byteOffset, s.count) : t.trace.dataFormat === "int32" ? new Int32Array(own.buffer, own.byteOffset, s.count) : t.trace.dataFormat === "real32" ? new Float32Array(own.buffer, own.byteOffset, s.count) : new Float64Array(own.buffer, own.byteOffset, s.count);
+}
+function extremes(x, scale2) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i];
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+  const a = lo * scale2, c = hi * scale2;
+  return a <= c ? [a, c] : [c, a];
+}
+function strayOf(x, t, stored, room) {
+  const scale2 = t.trace.dataScaler;
+  let count = 0, first = -1, lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i] * scale2;
+    if (v < stored[0] - room || v > stored[1] + room) {
+      if (first < 0) first = i;
+      count++;
+    } else {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  if (!count || count > x.length / 1e3 || Math.abs(lo - stored[0]) > room || Math.abs(hi - stored[1]) > room) return void 0;
+  return { count, of: x.length, firstAt: first * t.trace.xInterval, value: x[first] * scale2 };
+}
+function checkLimits(plan, file) {
+  const out = { compared: 0, none: 0, differ: [] };
+  for (const t of plan.traces) {
+    const r = t.trace.record;
+    const v = new DataView(r.buffer, r.byteOffset, r.byteLength);
+    const stored = r.byteLength >= 240 ? [v.getFloat64(224, plan.heka.littleEndian), v.getFloat64(232, plan.heka.littleEndian)] : [0, 0];
+    const has = stored.every(Number.isFinite) && (stored[0] !== 0 || stored[1] !== 0);
+    const x = has && t.segment.count > 0 ? samplesOf(file, t) : null;
+    const samples = x && extremes(x, t.trace.dataScaler);
+    if (!x || !samples) {
+      out.none++;
+      continue;
+    }
+    out.compared++;
+    const room = PART * Math.max(Math.abs(samples[0]), Math.abs(samples[1]));
+    if (Math.abs(samples[0] - stored[0]) <= room && Math.abs(samples[1] - stored[1]) <= room) continue;
+    const scale2 = t.trace.dataScaler, whole = (x2) => Math.abs(x2 / scale2 - Math.round(x2 / scale2)) < STEP;
+    const [f, g] = [stored[0] / samples[0], stored[1] / samples[1]];
+    const oneFactor = Math.abs(f - g) <= 0.01 * Math.abs(f);
+    const stray = strayOf(x, t, stored, room);
+    out.differ.push({
+      name: t.name,
+      unit: t.trace.yUnit,
+      samples,
+      stored,
+      ...stray ? { stray } : {},
+      wholeSteps: (t.trace.dataFormat === "int16" || t.trace.dataFormat === "int32") && scale2 !== 0 && whole(stored[0]) && whole(stored[1]) && !oneFactor
+    });
+  }
+  return out;
+}
+function size(m) {
+  const span = Math.max(m.samples[1] - m.samples[0], m.stored[1] - m.stored[0]);
+  const off = Math.max(Math.abs(m.samples[0] - m.stored[0]), Math.abs(m.samples[1] - m.stored[1]));
+  return span > 0 ? off / span : off > 0 ? 1 : 0;
+}
+var shownIn = (unit) => unit === "V" ? ["mV", 1e3] : unit === "A" ? ["pA", 1e12] : [unit, 1];
+function inWords(m) {
+  const [unit, k] = shownIn(m.unit);
+  for (let digits = 3; ; digits++) {
+    const say = (p) => `${Number((p[0] * k).toPrecision(digits))} to ${Number((p[1] * k).toPrecision(digits))}${unit ? ` ${unit}` : ""}`;
+    const a = say(m.samples), b = say(m.stored);
+    if (a !== b || digits >= 15) return [a, b];
+  }
+}
+function place(name) {
+  const m = /^g(\d+)_s(\d+)_sw(\d+)_t(\d+)$/.exec(name);
+  return m ? `${name} (group ${m[1]}, series ${m[2]}, sweep ${m[3]}, trace ${m[4]})` : name;
+}
+function limitWarning(c) {
+  if (!c || !c.differ.length) return null;
+  const n = c.differ.length, worst = c.differ.reduce((a, b) => size(b) > size(a) ? b : a);
+  const [here, stored] = inWords(worst);
+  if (c.differ.every((m) => m.stray)) {
+    const s = worst.stray, [unit, k] = shownIn(worst.unit), total = c.differ.reduce((sum, m) => sum + m.stray.count, 0), one = total === 1;
+    return {
+      title: one ? "One sample doesn't fit what PatchMaster stored" : `${total.toLocaleString("en-US")} samples don't fit what PatchMaster stored`,
+      what: `PatchMaster stores the smallest and largest value of each trace. In ${c.compared - n} of the ${c.compared} traces we could compare, every sample fits. In the other ${n === 1 ? "one" : n}, ${one ? "one sample falls" : "a few samples fall"} outside those values and the rest fit. ${n === 1 ? "It is" : "The one furthest off is"} ${place(worst.name)}: ${s.count === 1 ? "1 sample" : `${s.count} samples`} of ${s.of.toLocaleString("en-US")}, ${s.count === 1 ? "" : "the first "}at ${Number(s.firstAt.toFixed(5))} s, where the file has ${Number((s.value * k).toPrecision(3))} ${unit} and PatchMaster stored ${stored} for the whole trace.`,
+      why: `The rest of each trace fits, so the scale and the place of the samples look right. Either ${one ? "this sample" : "these samples"} changed after PatchMaster measured the trace, or PatchMaster left ${one ? "it" : "them"} out when it did. Nothing in the file says which.`,
+      todo: `Look at ${one ? "that point" : "those points"} in PatchMaster before you rely on ${one ? "it" : "them"}, above all if you measure peaks. Nothing was corrected, and your original is stored exactly as it was.`
+    };
+  }
+  return {
+    title: n === c.compared ? "The numbers in this recording may be wrong" : `The numbers in ${n} of this recording's traces may be wrong`,
+    what: `PatchMaster stores the smallest and largest value of each trace. ${n === c.compared ? n === 1 ? "In the one trace" : `In all ${n} traces` : `In ${n} of the ${c.compared} traces`} we could compare, the samples don't have those values. ${n === 1 ? "It is" : "The one furthest off is"} ${place(worst.name)}: its samples run from ${here}, and PatchMaster stored ${stored}.`,
+    why: c.differ.every((m) => m.wholeSteps) ? "The samples and the stored values come from the same file, and they contradict each other. The scale looks right, because the stored values are whole digitizer steps of it. So either the samples changed after PatchMaster measured them, or this tool is reading the wrong part of the file. Nothing in the file says which." : "The samples, their scale and the stored values all come from the same file, and they contradict each other. The samples may have changed, the scale may be wrong, or this tool may be misreading the file. Nothing in the file says which.",
+    todo: `Before you use or share these numbers, open the recording in PatchMaster and compare that trace with the NWB file. Nothing was corrected, and your original is stored exactly as it was.`
+  };
+}
+function warningText(w) {
+  return `${w.title}. ${w.what} Why we can't say more: ${w.why[0].toLowerCase()}${w.why.slice(1)} What to do: ${w.todo[0].toLowerCase()}${w.todo.slice(1)}`;
+}
+
 // src/bytes.ts
 function bufferSource(bytes) {
   return {
@@ -361,10 +479,10 @@ function parseTree(buf) {
   for (let i = 0; i < levels; i++) sizes.push(view.getInt32(8 + 4 * i, littleEndian));
   let pos = 8 + 4 * levels;
   const readNode = (level) => {
-    const size = sizes[level];
-    if (pos + size + 4 > buf.byteLength) throw new Error("Tree runs past the end of its item");
-    const bytes = buf.subarray(pos, pos + size);
-    pos += size;
+    const size2 = sizes[level];
+    if (pos + size2 + 4 > buf.byteLength) throw new Error("Tree runs past the end of its item");
+    const bytes = buf.subarray(pos, pos + size2);
+    pos += size2;
     const nChildren = view.getInt32(pos, littleEndian);
     pos += 4;
     const children = [];
@@ -968,14 +1086,14 @@ function kindOf(t) {
   if (yUnit === "A" && recordingMode !== "CClamp" && recordingMode !== null) return { type: "VoltageClampSeries", unit };
   return { type: "PatchClampSeries", unit };
 }
-function undescribed(plan, size) {
-  const runs = residualRanges(size, plan.traces.map((t) => t.segment));
+function undescribed(plan, size2) {
+  const runs = residualRanges(size2, plan.traces.map((t) => t.segment));
   const used = plan.traces.filter((t) => t.segment.count > 0);
-  if (!used.length) return { before: 0, between: 0, after: size, afterStart: 0 };
+  if (!used.length) return { before: 0, between: 0, after: size2, afterStart: 0 };
   const first = Math.min(...used.map((t) => t.segment.offset));
-  let before = 0, between = 0, after = 0, afterStart = size;
+  let before = 0, between = 0, after = 0, afterStart = size2;
   const last = runs[runs.length - 1];
-  const tail = last && last[0] + last[1] === size ? last : null;
+  const tail = last && last[0] + last[1] === size2 ? last : null;
   for (const run of runs) {
     if (run === tail) {
       after = run[1];
@@ -1022,6 +1140,8 @@ function datSeries(plan, bytes) {
     ...subtracted ? [`${subtracted} of the ${plan.traces.length} traces were leak-subtracted by PatchMaster before it stored them (leakTraces_subtractedByPatchMaster in the series' comments). Do not subtract the leak again.`] : [],
     ...leaks ? [`${leaks} of the series are leak responses, not responses to the protocol: the series' description says so.`] : []
   ].join(" ");
+  const limits = checkLimits(plan, bytes), warning = limitWarning(limits);
+  const off = new Map(limits.differ.map((m) => [m.name, m]));
   const amplifiers = [...new Set(plan.traces.map((t) => t.trace.amplIndex))].filter((n) => n > 0).sort((a, b) => a - b);
   return {
     format: plan.unbundled ? "patchmaster-unbundled" : "patchmaster-bundle",
@@ -1050,6 +1170,7 @@ function datSeries(plan, bytes) {
           bandwidth_Hz: trace.bandwidth,
           ...h.leakTraces > 0 ? { leakTraces_subtractedByPatchMaster: h.leakTraces } : {},
           ...h.averageCount > 1 ? { averageCount: h.averageCount } : {},
+          ...off.has(t.name) ? { samples_disagreeWithLimitsStoredByPatchMaster: { samples: off.get(t.name).samples, stored: off.get(t.name).stored, ...off.get(t.name).stray ? { samplesOutside: off.get(t.name).stray.count, firstAt_s: off.get(t.name).stray.firstAt } : {} } } : {},
           cSlow_F: trace.cSlow,
           rsValue_ohm: trace.rsValue,
           holding: trace.holding,
@@ -1072,7 +1193,8 @@ function datSeries(plan, bytes) {
       };
     }),
     remarks,
-    notes: [...remarks, ...zeroNote ? [zeroNote] : [], ...leakNote ? [leakNote] : [], ...u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : []],
+    limits,
+    notes: [...warning ? [`WARNING. ${warningText(warning)}`] : [], ...remarks, ...zeroNote ? [zeroNote] : [], ...leakNote ? [leakNote] : [], ...u ? [`This recording was not finished by PatchMaster (a crash): the .dat holds a header and samples, and the trees are separate files. ${lost}${u.between > 0 ? ` ${u.between} bytes between described traces are also in no trace.` : ""} Nothing was repaired or added.`] : []],
     residualNote: plan.unbundled ? "the .dat's header and every byte of it that is in no trace the .pul describes" : "the bundle header, PatchMaster's trees (pulsed, stimulus, amplifier and the rest) and any bytes between them"
   };
 }
@@ -25736,13 +25858,13 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
   var LDSO = { loadedLibsByName: {}, loadedLibsByHandle: {}, init() {
     newDSO("__main__", 0, wasmImports);
   } };
-  var alignMemory = (size, alignment) => Math.ceil(size / alignment) * alignment;
-  var getMemory = (size) => {
+  var alignMemory = (size2, alignment) => Math.ceil(size2 / alignment) * alignment;
+  var getMemory = (size2) => {
     if (runtimeInitialized) {
-      return _calloc(size, 1);
+      return _calloc(size2, 1);
     }
     var ret = ___heap_base;
-    var end = ret + alignMemory(size, 16);
+    var end = ret + alignMemory(size2, 16);
     ___heap_base = end;
     var sbrk_ptr = _emscripten_get_sbrk_ptr();
     HEAPU32[sbrk_ptr >> 2] = end;
@@ -26191,9 +26313,9 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
   };
   var stringToUTF8 = (str, outPtr, maxBytesToWrite) => stringToUTF8Array(str, HEAPU8, outPtr, maxBytesToWrite);
   var stringToUTF8OnStack = (str) => {
-    var size = lengthBytesUTF8(str) + 1;
-    var ret = stackAlloc(size);
-    stringToUTF8(str, ret, size);
+    var size2 = lengthBytesUTF8(str) + 1;
+    var ret = stackAlloc(size2);
+    stringToUTF8(str, ret, size2);
     return ret;
   };
   var initRandomFill = () => (view) => crypto.getRandomValues(view);
@@ -26358,7 +26480,7 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
       tty.output = [];
     }
   } } };
-  var mmapAlloc = (size) => {
+  var mmapAlloc = (size2) => {
     abort();
   };
   var MEMFS = { ops_table: null, mount(mount) {
@@ -26500,13 +26622,13 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
   } }, stream_ops: { read(stream, buffer, offset, length, position) {
     var contents = stream.node.contents;
     if (position >= stream.node.usedBytes) return 0;
-    var size = Math.min(stream.node.usedBytes - position, length);
-    if (size > 8 && contents.subarray) {
-      buffer.set(contents.subarray(position, position + size), offset);
+    var size2 = Math.min(stream.node.usedBytes - position, length);
+    if (size2 > 8 && contents.subarray) {
+      buffer.set(contents.subarray(position, position + size2), offset);
     } else {
-      for (var i2 = 0; i2 < size; i2++) buffer[offset + i2] = contents[position + i2];
+      for (var i2 = 0; i2 < size2; i2++) buffer[offset + i2] = contents[position + i2];
     }
-    return size;
+    return size2;
   }, write(stream, buffer, offset, length, position, canOwn) {
     if (buffer.buffer === HEAP8.buffer) {
       canOwn = false;
@@ -28221,17 +28343,17 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
     function writeChunks(stream, buffer, offset, length, position) {
       var contents = stream.node.contents;
       if (position >= contents.length) return 0;
-      var size = Math.min(contents.length - position, length);
+      var size2 = Math.min(contents.length - position, length);
       if (contents.slice) {
-        for (var i2 = 0; i2 < size; i2++) {
+        for (var i2 = 0; i2 < size2; i2++) {
           buffer[offset + i2] = contents[position + i2];
         }
       } else {
-        for (var i2 = 0; i2 < size; i2++) {
+        for (var i2 = 0; i2 < size2; i2++) {
           buffer[offset + i2] = contents.get(position + i2);
         }
       }
-      return size;
+      return size2;
     }
     stream_ops.read = (stream, buffer, offset, length, position) => {
       FS2.forceLoadFile(node);
@@ -28610,13 +28732,13 @@ m\0\0n\0\0o\0A´\vp\0A¬´\v¯ß\0\0 \0AÀ´\v&\0\0\0Bö\0\b\0\0\0\
     }
   }
   ___syscall_ftruncate64.sig = "iij";
-  function ___syscall_getcwd(buf, size) {
+  function ___syscall_getcwd(buf, size2) {
     try {
-      if (size === 0) return -28;
+      if (size2 === 0) return -28;
       var cwd = FS2.cwd();
       var cwdLengthInBytes = lengthBytesUTF8(cwd) + 1;
-      if (size < cwdLengthInBytes) return -68;
-      stringToUTF8(cwd, buf, size);
+      if (size2 < cwdLengthInBytes) return -68;
+      stringToUTF8(cwd, buf, size2);
       return cwdLengthInBytes;
     } catch (e) {
       if (typeof FS2 == "undefined" || !(e.name === "ErrnoError")) throw e;
@@ -28964,12 +29086,12 @@ ${e}`);
         throw new TypeError(`invalid integer width (${width}): ${name}`);
     }
   };
-  var __embind_register_bigint = (primitiveType, name, size, minRange, maxRange) => {
+  var __embind_register_bigint = (primitiveType, name, size2, minRange, maxRange) => {
     name = AsciiToString(name);
     const isUnsignedType = minRange === 0n;
     let fromWireType = (value) => value;
     if (isUnsignedType) {
-      const bitSize = size * 8;
+      const bitSize = size2 * 8;
       fromWireType = (value) => BigInt.asUintN(bitSize, value);
       maxRange = fromWireType(maxRange);
     }
@@ -28978,7 +29100,7 @@ ${e}`);
         value = BigInt(value);
       }
       return value;
-    }, readValueFromPointer: integerReadValueFromPointer(name, size, !isUnsignedType), destructorFunction: null });
+    }, readValueFromPointer: integerReadValueFromPointer(name, size2, !isUnsignedType), destructorFunction: null });
   };
   __embind_register_bigint.sig = "vpppjj";
   var __embind_register_bool = (rawType, name, trueValue, falseValue) => {
@@ -29814,7 +29936,7 @@ ${e}`);
   function getEnumValueType(rawValueType) {
     return rawValueType === 0 ? "object" : rawValueType === 1 ? "number" : "string";
   }
-  var __embind_register_enum = (rawType, name, size, isSigned, rawValueType) => {
+  var __embind_register_enum = (rawType, name, size2, isSigned, rawValueType) => {
     name = AsciiToString(name);
     const valueType = getEnumValueType(rawValueType);
     switch (valueType) {
@@ -29824,13 +29946,13 @@ ${e}`);
         ctor.values = {};
         registerType(rawType, { name, constructor: ctor, valueType, fromWireType: function(c) {
           return this.constructor.values[c];
-        }, toWireType: (destructors, c) => c.value, readValueFromPointer: enumReadValueFromPointer(name, size, isSigned), destructorFunction: null });
+        }, toWireType: (destructors, c) => c.value, readValueFromPointer: enumReadValueFromPointer(name, size2, isSigned), destructorFunction: null });
         exposePublicSymbol(name, ctor);
         break;
       }
       case "number": {
         var keysMap = {};
-        registerType(rawType, { name, keysMap, valueType, fromWireType: (c) => c, toWireType: (destructors, c) => c, readValueFromPointer: enumReadValueFromPointer(name, size, isSigned), destructorFunction: null });
+        registerType(rawType, { name, keysMap, valueType, fromWireType: (c) => c, toWireType: (destructors, c) => c, readValueFromPointer: enumReadValueFromPointer(name, size2, isSigned), destructorFunction: null });
         exposePublicSymbol(name, keysMap);
         delete Module3[name].argCount;
         break;
@@ -29843,7 +29965,7 @@ ${e}`);
           return this.reverseMap[c];
         }, toWireType: function(destructors, c) {
           return this.valuesMap[c];
-        }, readValueFromPointer: enumReadValueFromPointer(name, size, isSigned), destructorFunction: null });
+        }, readValueFromPointer: enumReadValueFromPointer(name, size2, isSigned), destructorFunction: null });
         exposePublicSymbol(name, keysMap);
         delete Module3[name].argCount;
         break;
@@ -29897,9 +30019,9 @@ ${e}`);
         throw new TypeError(`invalid float width (${width}): ${name}`);
     }
   };
-  var __embind_register_float = (rawType, name, size) => {
+  var __embind_register_float = (rawType, name, size2) => {
     name = AsciiToString(name);
-    registerType(rawType, { name, fromWireType: (value) => value, toWireType: (destructors, value) => value, readValueFromPointer: floatReadValueFromPointer(name, size), destructorFunction: null });
+    registerType(rawType, { name, fromWireType: (value) => value, toWireType: (destructors, value) => value, readValueFromPointer: floatReadValueFromPointer(name, size2), destructorFunction: null });
   };
   __embind_register_float.sig = "vppp";
   var __embind_register_function = (name, argCount, rawArgTypesAddr, signature, rawInvoker, fn, isAsync, isNonnullReturn) => {
@@ -29917,25 +30039,25 @@ ${e}`);
     });
   };
   __embind_register_function.sig = "vpippppii";
-  var __embind_register_integer = (primitiveType, name, size, minRange, maxRange) => {
+  var __embind_register_integer = (primitiveType, name, size2, minRange, maxRange) => {
     name = AsciiToString(name);
     const isUnsignedType = minRange === 0;
     let fromWireType = (value) => value;
     if (isUnsignedType) {
-      var bitshift = 32 - 8 * size;
+      var bitshift = 32 - 8 * size2;
       fromWireType = (value) => value << bitshift >>> bitshift;
       maxRange = fromWireType(maxRange);
     }
-    registerType(primitiveType, { name, fromWireType, toWireType: (destructors, value) => value, readValueFromPointer: integerReadValueFromPointer(name, size, minRange !== 0), destructorFunction: null });
+    registerType(primitiveType, { name, fromWireType, toWireType: (destructors, value) => value, readValueFromPointer: integerReadValueFromPointer(name, size2, minRange !== 0), destructorFunction: null });
   };
   __embind_register_integer.sig = "vpppii";
   var __embind_register_memory_view = (rawType, dataTypeIndex, name) => {
     var typeMapping = [Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array];
     var TA = typeMapping[dataTypeIndex];
     function decodeMemoryView(handle2) {
-      var size = HEAPU32[handle2 >> 2];
+      var size2 = HEAPU32[handle2 >> 2];
       var data = HEAPU32[handle2 + 4 >> 2];
-      return new TA(HEAP8.buffer, data, size);
+      return new TA(HEAP8.buffer, data, size2);
     }
     name = AsciiToString(name);
     registerType(rawType, { name, fromWireType: decodeMemoryView, readValueFromPointer: decodeMemoryView }, { ignoreDuplicateRegistrations: true });
@@ -30360,9 +30482,9 @@ ${e}`);
   var getHeapMax = () => 2147483648;
   var _emscripten_get_heap_max = () => getHeapMax();
   _emscripten_get_heap_max.sig = "p";
-  var growMemory = (size) => {
+  var growMemory = (size2) => {
     var oldHeapSize = wasmMemory.buffer.byteLength;
-    var pages = (size - oldHeapSize + 65535) / 65536 | 0;
+    var pages = (size2 - oldHeapSize + 65535) / 65536 | 0;
     try {
       wasmMemory.grow(pages);
       updateMemoryViews();
@@ -30940,24 +31062,24 @@ function get_attr(file_id, obj_name, attr_name, json_compatible = false) {
   }
   return processed;
 }
-function getAccessor(type, size, signed) {
+function getAccessor(type, size2, signed) {
   if (type === 0) {
-    if (size === 8) {
+    if (size2 === 8) {
       return signed ? BigInt64Array : BigUint64Array;
-    } else if (size === 4) {
+    } else if (size2 === 4) {
       return signed ? Int32Array : Uint32Array;
-    } else if (size === 2) {
+    } else if (size2 === 2) {
       return signed ? Int16Array : Uint16Array;
     } else {
       return signed ? Int8Array : Uint8Array;
     }
   } else {
-    if (size === 8) {
+    if (size2 === 8) {
       return Float64Array;
-    } else if (size === 4) {
+    } else if (size2 === 4) {
       return Float32Array;
     } else {
-      throw new Error(`Float${size * 8} not supported`);
+      throw new Error(`Float${size2 * 8} not supported`);
     }
   }
 }
@@ -30977,11 +31099,11 @@ function process_data(data, metadata, json_compatible = false) {
     } else {
       let encoding = metadata.cset == 1 ? "utf-8" : "ascii";
       let decoder = new TextDecoder(encoding);
-      let size = metadata.size;
-      let n = Math.floor(data.byteLength / size);
+      let size2 = metadata.size;
+      let n = Math.floor(data.byteLength / size2);
       let output = [];
       for (let i = 0; i < n; i++) {
-        let bytes = data.slice(i * size, (i + 1) * size);
+        let bytes = data.slice(i * size2, (i + 1) * size2);
         const zero_match = bytes.findIndex((b) => b === 0);
         if (zero_match > -1) {
           bytes = bytes.slice(0, zero_match);
@@ -30991,8 +31113,8 @@ function process_data(data, metadata, json_compatible = false) {
       output_data = output;
     }
   } else if (type === Module2.H5T_class_t.H5T_INTEGER.value || type === Module2.H5T_class_t.H5T_FLOAT.value) {
-    const { size, signed } = metadata;
-    const accessor = getAccessor(type, size, signed);
+    const { size: size2, signed } = metadata;
+    const accessor = getAccessor(type, size2, signed);
     output_data = new accessor(data.buffer);
     if (json_compatible) {
       output_data = [...output_data];
@@ -31001,12 +31123,12 @@ function process_data(data, metadata, json_compatible = false) {
       }
     }
   } else if (type === Module2.H5T_class_t.H5T_COMPOUND.value) {
-    const { size, compound_type } = metadata;
-    let n = Math.floor(data.byteLength / size);
+    const { size: size2, compound_type } = metadata;
+    let n = Math.floor(data.byteLength / size2);
     let output = [];
     for (let i = 0; i < n; i++) {
       let row = [];
-      let row_data = data.slice(i * size, (i + 1) * size);
+      let row_data = data.slice(i * size2, (i + 1) * size2);
       for (let member of compound_type.members) {
         let member_data = row_data.slice(member.offset, member.offset + member.size);
         row.push(process_data(member_data, member, json_compatible));
@@ -31034,10 +31156,10 @@ function process_data(data, metadata, json_compatible = false) {
       }
     }
   } else if (type === Module2.H5T_class_t.H5T_REFERENCE.value) {
-    const { ref_type, size } = metadata;
+    const { ref_type, size: size2 } = metadata;
     const cls = ref_type === "object" ? Reference : RegionReference;
     output_data = Array.from({ length: metadata.total_size }).map((_, i) => {
-      const ref_data = data.slice(i * size, (i + 1) * size);
+      const ref_data = data.slice(i * size2, (i + 1) * size2);
       return new cls(ref_data);
     });
     return output_data;
@@ -31045,12 +31167,12 @@ function process_data(data, metadata, json_compatible = false) {
     const ptr_pairs = new Uint32Array(data.buffer);
     const ptr_pairs_length = ptr_pairs.length;
     const vlen_type = metadata.vlen_type;
-    const { size } = vlen_type;
+    const { size: size2 } = vlen_type;
     let output = [];
     for (let p = 0; p < ptr_pairs_length; p += 2) {
       const length = ptr_pairs[p];
       const data_ptr = ptr_pairs[p + 1];
-      const data_nbytes = length * size;
+      const data_nbytes = length * size2;
       const data2 = Module2.HEAPU8.slice(data_ptr, data_ptr + data_nbytes);
       output.push(process_data(data2, { ...vlen_type, shape: [length], total_size: length }, json_compatible));
     }
@@ -31123,8 +31245,8 @@ function prepare_data(data, metadata, shape, maxshape) {
       output = data;
     }
   } else if (metadata.type === Module2.H5T_class_t.H5T_INTEGER.value || metadata.type === Module2.H5T_class_t.H5T_FLOAT.value) {
-    const { type, size, signed } = metadata;
-    const accessor = getAccessor(type, size, signed);
+    const { type, size: size2, signed } = metadata;
+    const accessor = getAccessor(type, size2, signed);
     let typed_array;
     if (data instanceof accessor) {
       typed_array = data;
@@ -31139,8 +31261,8 @@ function prepare_data(data, metadata, shape, maxshape) {
     output = new Uint8Array(metadata.size * total_size);
     data.forEach((r, i) => output.set(r.ref_data, i * metadata.size));
   } else if (metadata.type === Module2.H5T_class_t.H5T_COMPOUND.value) {
-    const { size, compound_type } = metadata;
-    output = new Uint8Array(total_size * size);
+    const { size: size2, compound_type } = metadata;
+    output = new Uint8Array(total_size * size2);
     const member_buffers = /* @__PURE__ */ new Map();
     const map_data = data;
     for (const member of compound_type.members) {
@@ -31152,7 +31274,7 @@ function prepare_data(data, metadata, shape, maxshape) {
       member_buffers.set(member.name, prepared.data);
     }
     for (let i = 0; i < total_size; i++) {
-      const row_offset = i * size;
+      const row_offset = i * size2;
       for (const member of compound_type.members) {
         const col_buf = member_buffers.get(member.name);
         const m_size = member.size;
@@ -31173,22 +31295,22 @@ var float_fmts = /* @__PURE__ */ new Map([[2, "e"], [4, "f"], [8, "d"]]);
 var fmts_float = map_reverse(float_fmts);
 var fmts_int = map_reverse(int_fmts);
 function metadata_to_dtype(metadata) {
-  const { type, size, littleEndian, signed, compound_type, array_type, vlen } = metadata;
+  const { type, size: size2, littleEndian, signed, compound_type, array_type, vlen } = metadata;
   if (type == Module2.H5T_class_t.H5T_STRING.value) {
-    let length_str = vlen ? "" : String(size);
+    let length_str = vlen ? "" : String(size2);
     const prefix = metadata.cset === 0 ? "A" : "S";
     return `${prefix}${length_str}`;
   } else if (type == Module2.H5T_class_t.H5T_INTEGER.value) {
-    let fmt = int_fmts.get(size);
+    let fmt = int_fmts.get(size2);
     if (fmt === void 0) {
-      throw new Error(`int of size ${size} unsupported`);
+      throw new Error(`int of size ${size2} unsupported`);
     }
     if (!signed) {
       fmt = fmt.toUpperCase();
     }
     return (littleEndian ? "<" : ">") + fmt;
   } else if (type == Module2.H5T_class_t.H5T_FLOAT.value) {
-    let fmt = float_fmts.get(size);
+    let fmt = float_fmts.get(size2);
     return (littleEndian ? "<" : ">") + fmt;
   } else if (type == Module2.H5T_class_t.H5T_COMPOUND.value) {
     const ct = compound_type;
@@ -32511,10 +32633,10 @@ function clock(date, ms) {
 function sweepsOf(b, v, L, nch, raw, flags) {
   const { dataStart, dataSamples, bytesPerSample } = L;
   const available = Math.min(dataSamples, Math.max(0, Math.floor((b.byteLength - dataStart) / bytesPerSample)));
-  const cutShort = available < dataSamples;
+  const cutShort2 = available < dataSamples;
   const fixed = (raw.mode === 5 || raw.mode === 2 || raw.mode === 4) && raw.perEpisode > 0 && raw.perEpisode % nch === 0;
   const statedSweep = fixed ? raw.perEpisode / nch : null;
-  if (cutShort) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
+  if (cutShort2) flags.push(`The header counts ${dataSamples} samples and the file holds ${available} from the data's start: the file is cut short.`);
   const tick = (raw.synchUnitUs > 0 ? raw.synchUnitUs : raw.sampleIntervalUs) / 1e6;
   if (raw.synchCount > 0 && raw.synchStart + raw.synchCount * 8 <= b.byteLength) {
     const sweeps = [];
@@ -32534,7 +32656,7 @@ function sweepsOf(b, v, L, nch, raw, flags) {
     return { sweeps, sweepSource: "synch array", statedSweep };
   }
   const lostSynch = raw.synchCount > 0;
-  if (fixed && available >= raw.perEpisode && (available % raw.perEpisode === 0 || cutShort && dataSamples % raw.perEpisode === 0)) {
+  if (fixed && available >= raw.perEpisode && (available % raw.perEpisode === 0 || cutShort2 && dataSamples % raw.perEpisode === 0)) {
     const n = Math.floor(available / raw.perEpisode), over = available - n * raw.perEpisode;
     if (over > 0) flags.push(`The last ${over} samples are part of a sweep the file does not hold whole; they are kept verbatim and are in no series.`);
     if (n !== raw.episodes) flags.push(`The header says ${raw.episodes} sweeps; the data hold ${n} of the stated length.`);
@@ -33038,7 +33160,7 @@ function planAbf(bytes) {
 
 // src/nwb.ts
 var TOOL = "nwb-roundtrip";
-var VERSION = "0.7.2";
+var VERSION = "0.8.0";
 var NDX = "ndx-roundtrip";
 var REPOSITORY = "https://github.com/syncytium2/nwb-roundtrip";
 var ORIGINAL = "general/original_file";
@@ -33190,7 +33312,8 @@ async function toNwb(bytes, out, opts) {
     start: start + (opts.utcOffset ?? ""),
     startFromFile,
     companions: map.companions ?? [],
-    remarks: plan.remarks ?? []
+    remarks: plan.remarks ?? [],
+    ...plan.limits ? { limits: plan.limits } : {}
   };
 }
 function writeFile(f, plan, bytes, map, opts, start, startFromFile) {
@@ -33491,9 +33614,9 @@ function traceFromBytes(file, family) {
   const first = family[0];
   return { label: labelOf(family.map((s) => s.name)), unit: display(first.unit).unit, seconds: first.segment.count / first.rate, sweeps };
 }
-function stripOf(size, segments) {
+function stripOf(size2, segments) {
   const samples = new Float64Array(BINS);
-  const per = size / BINS;
+  const per = size2 / BINS;
   for (const s of segments) {
     for (const [at, length] of rangesOf(s)) {
       for (let p = at, end = at + length; p < end; ) {
@@ -33567,7 +33690,7 @@ async function handle(req, say) {
   const { id } = req;
   const recordings = req.files.filter((f) => /\.(dat|abf)$/i.test(f.name));
   if (recordings.length !== 1) {
-    return { id, kind: "error", message: recordings.length === 0 ? "Choose a PatchMaster .dat or an Axon .abf file (for a recording PatchMaster left as separate files, choose the .dat and its parts together)." : `Choose one recording at a time: ${recordings.map((f) => f.name).join(", ")} are ${recordings.length}.` };
+    return { id, kind: "error", message: recordings.length === 0 ? "Choose a PatchMaster .dat or a Clampex .abf file. If PatchMaster saved separate files, choose the .dat and the others together." : "This page converts one recording at a time." };
   }
   const main = recordings[0];
   const bytes = new Uint8Array(main.bytes);
@@ -33651,8 +33774,13 @@ async function handle(req, say) {
         annotations: (plan.annotations ?? []).reduce((n, x) => n + x.times.length, 0),
         amplifierSettings: plan.series.filter((s) => (s.settings?.length ?? 0) > 0 || s.extra).length,
         acceptedAsIs: fact.acceptedAsIs,
+        undrawn: undrawn(plan),
+        cutShort: cutShort(plan),
+        patchMaster: plan.format.startsWith("patchmaster"),
+        limits: plan.limits ? { compared: plan.limits.compared, none: plan.limits.none } : null,
+        warning: limitWarning(plan.limits),
         companions: beside.companions.map((c) => ({ name: c.name, size: c.bytes.byteLength })),
-        notTaken: beside.notTaken,
+        notTaken: req.files.filter((f) => f !== main && !beside.companions.some((c) => c.name === f.name)).map((f) => f.name),
         strip: stripOf(bytes.byteLength, segments),
         trace: traceFromBytes(bytes, family)
       },
